@@ -67,6 +67,8 @@ reads are implemented below.
   webhook-to-APNs/FCM relay is packaged.
 - Schedules and domains: read-only lists use Dokploy's documented
   `schedule.list`, `domain.byApplicationId`, and `domain.byComposeId` calls.
+  App and Compose details show configured domains above the tabs, with copy
+  and external open for routes with a known HTTP(S) URL.
   Writes, run history, and domain editing remain unavailable pending fixtures
   from supported Dokploy versions.
 - Dokploy v0.31: service detail can open a terminal for its selected running

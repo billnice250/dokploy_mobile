@@ -348,6 +348,33 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('domain links are visible above the service tabs on a phone',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 700));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        repositoryProvider.overrideWith((ref) => _MetricRepository()),
+        serviceDetailProvider.overrideWith(
+            (ref, service) async => service.copyWith(domainLinks: [
+                  ServiceDomain.fromRoute(
+                      host: 'app.example.com', path: '/api', https: true)!,
+                  ServiceDomain.fromRoute(host: 'private.example.com')!,
+                ])),
+      ],
+      child: const MaterialApp(home: ServiceDetailScreen(serviceId: 'ollama')),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('2 domains'), findsOneWidget);
+    expect(tester.getTopLeft(find.text('app.example.com/api')).dy,
+        lessThan(tester.getTopLeft(find.text('Overview')).dy));
+    await tester.tap(find.text('app.example.com/api'));
+    await tester.pumpAndSettle();
+    expect(find.text('https://app.example.com/api'), findsOneWidget);
+    expect(find.text('private.example.com'), findsOneWidget);
+    expect(find.byTooltip('Copy domain'), findsNWidgets(2));
+  });
+
   testWidgets('service detail renders container units and runtime metadata',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));

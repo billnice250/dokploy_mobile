@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/providers.dart';
 import '../core/app_notice.dart';
@@ -97,6 +98,10 @@ class _ServiceDetailState extends ConsumerState<ServiceDetailScreen> {
         containers.firstOrNull;
     final lifecycleAvailable =
         capabilities?.lifecycle == true && _supportsLifecycle(service.kind);
+    final fallbackDomain = ServiceDomain.fromRoute(host: service.domain);
+    final domains = service.domainLinks.isNotEmpty
+        ? service.domainLinks
+        : [if (fallbackDomain != null) fallbackDomain];
     return Scaffold(
       appBar: AppBar(
         title: Text(service.name),
@@ -120,11 +125,15 @@ class _ServiceDetailState extends ConsumerState<ServiceDetailScreen> {
               children: [
                 StatusDot(service.status),
                 const SizedBox(width: 8),
-                Text(
-                  statusLabel(service.status),
-                  style: TextStyle(color: statusColor(service.status)),
+                Expanded(
+                  child: Text(
+                    statusLabel(service.status),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: statusColor(service.status)),
+                  ),
                 ),
-                const Spacer(),
+                const SizedBox(width: 8),
                 FilledButton.tonalIcon(
                   onPressed: lifecycleAvailable
                       ? () => _runAction(
@@ -141,6 +150,7 @@ class _ServiceDetailState extends ConsumerState<ServiceDetailScreen> {
               ],
             ),
           ),
+          if (domains.isNotEmpty) _ServiceDomains(domains: domains),
           NavigationBar(
             height: 64,
             selectedIndex: tab,
@@ -506,16 +516,78 @@ class _Overview extends StatelessWidget {
                 subtitle: Text(
                     service.image.isEmpty ? 'Not reported' : service.image),
               ),
-              if (service.domain.isNotEmpty)
-                ListTile(
-                    title: const Text('Domain'),
-                    subtitle: Text(service.domain)),
             ],
           ),
         ),
       ],
     );
   }
+}
+
+class _ServiceDomains extends StatelessWidget {
+  const _ServiceDomains({required this.domains});
+
+  final List<ServiceDomain> domains;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+        dense: true,
+        leading: const Icon(Icons.language_outlined),
+        title: Text(
+          domains.first.label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        subtitle:
+            Text(domains.length == 1 ? 'Domain' : '${domains.length} domains'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => showModalBottomSheet<void>(
+          context: context,
+          showDragHandle: true,
+          useSafeArea: true,
+          builder: (context) => ListView(
+            shrinkWrap: true,
+            children: [
+              for (final domain in domains)
+                ListTile(
+                  title: Text(domain.url?.toString() ?? domain.label),
+                  leading: Icon(domain.url == null
+                      ? Icons.language_outlined
+                      : Icons.open_in_new),
+                  onTap: domain.url == null
+                      ? null
+                      : () async {
+                          var opened = false;
+                          try {
+                            opened = await launchUrl(
+                              domain.url!,
+                              mode: LaunchMode.externalApplication,
+                            );
+                          } on PlatformException {
+                            // Fall through to the same error notice.
+                          }
+                          if (!opened && context.mounted) {
+                            DployGoNotice.show(context,
+                                message: 'Could not open this domain.',
+                                tone: DployGoNoticeTone.error);
+                          }
+                        },
+                  trailing: IconButton(
+                    tooltip: 'Copy domain',
+                    onPressed: () async {
+                      await Clipboard.setData(ClipboardData(
+                          text: domain.url?.toString() ?? domain.label));
+                      if (context.mounted) {
+                        DployGoNotice.show(context, message: 'Domain copied.');
+                      }
+                    },
+                    icon: const Icon(Icons.copy_outlined),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
 }
 
 String _formatMegabytes(double value) {

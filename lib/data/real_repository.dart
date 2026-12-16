@@ -695,6 +695,18 @@ class RealDokployRepository implements DokployRepository {
       if (raw is! Map) return service;
 
       final domains = _listAt(raw, 'domains');
+      var domainLinks = _serviceDomainLinks(domains);
+      if (domainLinks.isEmpty) {
+        try {
+          final response = service.kind == ServiceKind.compose
+              ? await api.domainsByCompose(service.id)
+              : await api.domainsByApplication(service.id);
+          domainLinks = _serviceDomainLinks(_list(response).whereType<Map>());
+        } on DokployFailure {
+          // A separate domains permission or endpoint may be unavailable.
+          // Keep the rest of the service detail usable.
+        }
+      }
       final reportedStatus = _serviceState(
         raw[service.kind == ServiceKind.compose
             ? 'composeStatus'
@@ -709,6 +721,7 @@ class RealDokployRepository implements DokployRepository {
         domain: domains.isEmpty
             ? service.domain
             : _s(domains.first, ['host'], service.domain),
+        domainLinks: domainLinks,
         appName: _s(raw, ['appName'], service.appName),
         serverId: _s(raw, ['serverId'], service.serverId),
       );
@@ -722,6 +735,21 @@ class RealDokployRepository implements DokployRepository {
       if (_isUnavailableCapability(failure)) return service;
       rethrow;
     }
+  }
+
+  List<ServiceDomain> _serviceDomainLinks(Iterable<Map> records) {
+    final links = <String, ServiceDomain>{};
+    for (final record in records) {
+      final https = record['https'];
+      final link = ServiceDomain.fromRoute(
+        host: _s(record, ['host', 'domain']),
+        path: _s(record, ['path']),
+        https: https is bool ? https : null,
+        hasCustomEntrypoint: _s(record, ['customEntrypoint']).trim().isNotEmpty,
+      );
+      if (link != null) links[link.url?.toString() ?? link.label] = link;
+    }
+    return links.values.toList(growable: false);
   }
 
   @override

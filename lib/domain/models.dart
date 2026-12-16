@@ -179,6 +179,46 @@ class ProjectModel {
   final int environmentCount, serviceCount;
 }
 
+class ServiceDomain {
+  const ServiceDomain._({required this.label, this.url});
+
+  final String label;
+  final Uri? url;
+
+  static final _hostname = RegExp(
+    r'^(?:\*\.)?[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?'
+    r'(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.?$',
+  );
+  static final _unsafePath = RegExp(
+    r'[\x00-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028-\u202e'
+    r'\u2060-\u206f\ufeff?#\\]',
+  );
+
+  static ServiceDomain? fromRoute({
+    required String host,
+    String path = '',
+    bool? https,
+    bool hasCustomEntrypoint = false,
+  }) {
+    host = host.trim();
+    if (host.length > 253 ||
+        !_hostname.hasMatch(host) ||
+        _unsafePath.hasMatch(path)) {
+      return null;
+    }
+    path = path.trim();
+    if (path == '/') path = '';
+    if (path.isNotEmpty && !path.startsWith('/')) path = '/$path';
+
+    // Construct the URL from components so the path cannot change the
+    // destination. An internal container port is not a public port.
+    final url = https == null || hasCustomEntrypoint || host.startsWith('*.')
+        ? null
+        : Uri(scheme: https ? 'https' : 'http', host: host, path: path);
+    return ServiceDomain._(label: '$host$path', url: url);
+  }
+}
+
 class ServiceModel {
   const ServiceModel(
       {required this.id,
@@ -188,6 +228,7 @@ class ServiceModel {
       this.project = 'Production',
       this.image = '',
       this.domain = '',
+      this.domainLinks = const [],
       this.cpu = 0,
       this.memoryMb = 0,
       this.networkReceivedMb = 0,
@@ -197,6 +238,7 @@ class ServiceModel {
       this.metricsAvailable = true,
       this.metricsUpdatedAt});
   final String id, name, project, image, domain, appName, serverId;
+  final List<ServiceDomain> domainLinks;
   final ServiceKind kind;
   final HealthState status;
   final double cpu, memoryMb, networkReceivedMb, networkSentMb;
@@ -215,6 +257,7 @@ class ServiceModel {
     HealthState? status,
     String? image,
     String? domain,
+    List<ServiceDomain>? domainLinks,
     String? appName,
     String? serverId,
     double? cpu,
@@ -232,6 +275,7 @@ class ServiceModel {
         project: project,
         image: image ?? this.image,
         domain: domain ?? this.domain,
+        domainLinks: domainLinks ?? this.domainLinks,
         appName: appName ?? this.appName,
         serverId: serverId ?? this.serverId,
         cpu: cpu ?? this.cpu,
