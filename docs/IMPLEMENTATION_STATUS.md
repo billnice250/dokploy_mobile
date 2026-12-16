@@ -1,6 +1,6 @@
 # Implementation Status
 
-Last updated: 23 November 2026.
+Last updated: 16 December 2026.
 
 This document describes the code that exists today. It deliberately does not count a screen placeholder as a working feature.
 
@@ -21,6 +21,15 @@ This document describes the code that exists today. It deliberately does not cou
   and biometrics are required, and the target is rechecked before submitting.
   This restores a saved app image and settings, not database data; the client
   does not verify service recovery. Compose and demo rollback are unavailable.
+- Power tools links to the existing server SSH and container shells without
+  starting a session. Dokploy updates shows the installed version, the latest
+  reported stable release, and release notes. Home shows an update banner for
+  the current instance when it reports a newer stable release. The banner opens
+  details without starting an upgrade. Supported self-hosted Docker
+  service installs can request an upgrade over HTTPS with an admin credential
+  and biometric confirmation. The app rechecks both versions before submitting
+  once. Acknowledgment does not mean success; use **Check version** after the
+  control plane reconnects. Demo mode cannot upgrade.
 - List servers when the token has access. Server inventory is capability-gated;
   Dokploy 401/403 responses for `server.all` do not break project or deployment
   views authenticated by the same otherwise-valid token.
@@ -35,12 +44,16 @@ These paths use the real `DokployApi` through `RealDokployRepository`; widgets d
 
 - Rich dashboard health and attention data.
 - Server CPU, memory, and disk percentages.
-- Detailed backup size and execution history.
 - Detailed service CPU, memory, and network values.
 
-Configured backups are loaded with `user.getBackups`; response mappings are
-still being validated against real v0.31 server fixtures. Schedule and domain
-reads are implemented below.
+Operations → Backups checks stored control-plane archives on demand. It keeps
+only the control-plane IDs from `user.getBackups`, then asks the
+permission-checked `backup.listBackupFilesByBackupId` query for archive
+metadata. It reports the newest observed archive's storage timestamp and
+size, flags partial results, and never starts a backup, downloads an archive,
+or performs a restore. App database and volume backups are not included.
+Compatibility was checked against Dokploy v0.31.12 source and mocked fixtures,
+not live storage. Schedule and domain reads are implemented below.
 
 ## Partial
 
@@ -65,8 +78,8 @@ reads are implemented below.
   monitoring and run the confirmed `settings.cleanDockerPrune` cleanup from the
   server card.
 - Capabilities: `user.getPermissions` is cached per active connection and gates
-  optional reads and actions. Version discovery and endpoint-level compatibility
-  probing beyond that permission map are not implemented.
+  optional reads and actions. Dokploy updates reads the live version; general
+  endpoint-level compatibility probing is not implemented.
 - Notifications: foreground polling and local alerts work. Reliable background
   delivery is modeled in preferences but remains unpaired until the optional
   webhook-to-APNs/FCM relay is packaged.

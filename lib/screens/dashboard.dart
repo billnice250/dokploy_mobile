@@ -9,6 +9,7 @@ import '../core/providers.dart';
 import '../core/home_widget_bridge.dart';
 import '../core/theme.dart';
 import '../core/widgets.dart';
+import '../domain/dokploy_update.dart';
 import '../domain/models.dart';
 
 class DashboardScreen extends ConsumerWidget {
@@ -61,6 +62,16 @@ class DashboardScreen extends ConsumerWidget {
     final notifications =
         ref.watch(notificationHistoryProvider(instance.id)).valueOrNull;
     final unread = notifications?.where((item) => !item.read).length ?? 0;
+    final updateCheck = instance.demo ? null : ref.watch(dokployUpdateProvider);
+    final update = updateCheck is AsyncData<DokployUpdate> && !updateCheck.isLoading
+        ? updateCheck.value
+        : null;
+    final pending = ref.watch(pendingDokployUpgradesProvider)[
+        dokployUpdateInstanceKey(instance)];
+    final availableUpdate = update?.available == true &&
+            (pending == null || update!.installed!.compareTo(pending) >= 0)
+        ? update
+        : null;
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: AppBar(
@@ -70,7 +81,9 @@ class DashboardScreen extends ConsumerWidget {
           children: [
             const DokployBrandMark(),
             const SizedBox(width: 10),
-            const Text('DployGo'),
+            const Flexible(
+              child: Text('DployGo', overflow: TextOverflow.ellipsis),
+            ),
           ],
         ),
         actions: [
@@ -104,6 +117,7 @@ class DashboardScreen extends ConsumerWidget {
                 ref.invalidate(dashboardProvider);
                 ref.invalidate(serversProvider);
                 ref.invalidate(deploymentsProvider);
+                if (!instance.demo) ref.invalidate(dokployUpdateProvider);
                 await ref.read(dashboardProvider.future);
               },
               child: dashboard.when(
@@ -139,11 +153,37 @@ class DashboardScreen extends ConsumerWidget {
                   serversLoading: servers.isLoading,
                   instance: instance,
                   capabilities: capabilities,
+                  availableUpdate: availableUpdate,
                 ),
               ),
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _DokployUpdateBanner extends StatelessWidget {
+  const _DokployUpdateBanner({required this.update});
+
+  final DokployUpdate update;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Card(
+      margin: EdgeInsets.zero,
+      color: colors.primaryContainer,
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        leading: const Icon(Icons.system_update_alt),
+        title: const Text('Dokploy update available'),
+        subtitle: Text('Installed ${update.installed} · Latest ${update.latest}'),
+        trailing: const Icon(Icons.chevron_right),
+        iconColor: colors.onPrimaryContainer,
+        textColor: colors.onPrimaryContainer,
+        onTap: () => context.push('/dokploy-updates'),
       ),
     );
   }
@@ -156,6 +196,7 @@ class _DashboardContent extends StatelessWidget {
     required this.serversLoading,
     required this.instance,
     required this.capabilities,
+    required this.availableUpdate,
   });
 
   final DashboardSnapshot snapshot;
@@ -163,6 +204,7 @@ class _DashboardContent extends StatelessWidget {
   final bool serversLoading;
   final DokployInstance instance;
   final CapabilitySet? capabilities;
+  final DokployUpdate? availableUpdate;
 
   @override
   Widget build(BuildContext context) => ListView(
@@ -171,6 +213,10 @@ class _DashboardContent extends StatelessWidget {
         children: [
           if (instance.demo) ...[
             const _DemoModeBanner(),
+            const SizedBox(height: 14),
+          ],
+          if (availableUpdate case final update?) ...[
+            _DokployUpdateBanner(update: update),
             const SizedBox(height: 14),
           ],
           _HealthHero(snapshot: snapshot, instance: instance),

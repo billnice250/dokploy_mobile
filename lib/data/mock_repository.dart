@@ -1,9 +1,21 @@
 import 'dart:async';
+import '../domain/dokploy_update.dart';
+import '../domain/failures.dart';
 import '../domain/terminal_session.dart';
 import 'repository.dart';
 import '../domain/models.dart';
 
 class MockDokployRepository implements DokployRepository {
+  @override
+  Future<DokployUpdate> dokployUpdate() async => const DokployUpdate();
+
+  @override
+  Future<void> upgradeDokploy() async => throw const DokployFailure(
+        kind: DokployFailureKind.unsupportedFeature,
+        operation: 'Dokploy upgrade',
+        message: 'Upgrades are not available in demo mode.',
+      );
+
   static final now = DateTime.now();
   final _projects = const [
     ProjectModel(
@@ -273,31 +285,14 @@ services:
             disk: 31),
       ];
   @override
-  Future<List<BackupModel>> backups() async => [
-        BackupModel(
-            id: 'b1',
-            name: 'PostgreSQL nightly',
-            target: 'Main PostgreSQL',
-            status: HealthState.healthy,
-            createdAt: now.subtract(const Duration(hours: 8)),
-            sizeMb: 1843,
-            nextRun: now.add(const Duration(hours: 16))),
-        BackupModel(
-            id: 'b2',
-            name: 'Jellyfin config',
-            target: 'Media Stack',
-            status: HealthState.healthy,
-            createdAt: now.subtract(const Duration(days: 1)),
-            sizeMb: 312,
-            nextRun: now.add(const Duration(days: 1))),
-        BackupModel(
-            id: 'b3',
-            name: 'Dokploy',
-            target: 'Control plane',
-            status: HealthState.warning,
-            createdAt: now.subtract(const Duration(days: 3)),
-            sizeMb: 94),
-      ];
+  Future<BackupHealth> backupHealth() async => BackupHealth(
+        state: BackupHealthState.archiveFound,
+        latest: BackupArchive(
+          modifiedAt: now.subtract(const Duration(hours: 8)),
+          sizeBytes: 98566144,
+          encrypted: true,
+        ),
+      );
   @override
   Future<List<ScheduleModel>> schedules() async => [
         ScheduleModel(

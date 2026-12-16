@@ -16,12 +16,9 @@ class OperationsScreen extends ConsumerWidget {
         body: ListView(padding: const EdgeInsets.all(16), children: [
           _hero(c),
           const SectionTitle('Infrastructure'),
-          _nav(
-              Icons.backup_outlined,
-              'Backups',
-              'Database, volume and control-plane backups',
-              capabilities?.backups == true ? () => _showBackups(c, ref) : null,
-              upcoming: capabilities?.backups != true),
+          _nav(Icons.backup_outlined, 'Backups',
+              'Check the latest Dokploy control-plane archive',
+              () => c.push('/backup-health')),
           _nav(
               Icons.schedule,
               'Scheduled jobs',
@@ -46,9 +43,13 @@ class OperationsScreen extends ConsumerWidget {
               'Live access log with HTTP status filters',
               () => c.push('/traefik-requests')),
           const SectionTitle('Power tools'),
-          _nav(Icons.terminal, 'Terminal',
-              'Application / Compose / database shell (capability gated)', null,
-              upcoming: true),
+          _nav(Icons.terminal, 'Terminal', 'Server SSH and container shells',
+              () => c.push('/servers')),
+          _nav(
+              Icons.system_update_alt,
+              'Dokploy updates',
+              'Check the control-plane version and upgrade',
+              () => c.push('/dokploy-updates')),
           _nav(
               Icons.notifications_active_outlined,
               'Notifications',
@@ -93,28 +94,6 @@ class OperationsScreen extends ConsumerWidget {
                   trailing: upcoming
                       ? const UpcomingBadge()
                       : const Icon(Icons.chevron_right))));
-  void _showBackups(BuildContext c, WidgetRef ref) {
-    _sheet(c, 'Backups', Consumer(builder: (context, ref, _) {
-      final state = ref.watch(backupsProvider);
-      return state.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) =>
-            Center(child: Text('Could not load backups: $error')),
-        data: (backups) => backups.isEmpty
-            ? const Center(child: Text('No backups found.'))
-            : ListView(
-                children: backups
-                    .map((backup) => ListTile(
-                          leading: StatusDot(backup.status),
-                          title: Text(backup.name),
-                          subtitle: Text(
-                              '${backup.target} • ${backup.sizeMb.toStringAsFixed(0)} MB'),
-                        ))
-                    .toList()),
-      );
-    }));
-  }
-
   void _showSchedules(BuildContext c, WidgetRef ref) {
     _sheet(c, 'Scheduled jobs', Consumer(builder: (context, ref, _) {
       final state = ref.watch(schedulesProvider);

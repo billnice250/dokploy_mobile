@@ -114,6 +114,35 @@ class DokployApi {
     }
   }
 
+  Future<dynamic> installedDokployVersion() =>
+      _updateRequest('settings.getDokployVersion', 'GET');
+
+  Future<dynamic> dokployUpdateStatus() =>
+      _updateRequest('settings.getUpdateData', 'POST');
+
+  Future<dynamic> requestDokployUpgrade() {
+    if (_baseUri.scheme != 'https') {
+      throw const DokployFailure(
+        kind: DokployFailureKind.unsupportedFeature,
+        operation: 'Dokploy upgrade',
+        message: 'An HTTPS connection is required to upgrade Dokploy.',
+      );
+    }
+    return _updateRequest('settings.updateServer', 'POST');
+  }
+
+  Future<dynamic> _updateRequest(String procedure, String method) async {
+    try {
+      return (await _dio.request<dynamic>(
+        procedure,
+        data: method == 'POST' ? const <String, dynamic>{} : null,
+        options: Options(method: method, followRedirects: false),
+      )).data;
+    } on DioException catch (error) {
+      throw mapDioFailure(error, procedure);
+    }
+  }
+
   Future<dynamic> serverDiagnostics({String? serverId}) => get(
       'docker.getServerHealth',
       {if (serverId != null) 'serverId': serverId, 'sinceHours': 24});
@@ -187,7 +216,120 @@ class DokployApi {
 
   Future<dynamic> projects() => get('project.all');
   Future<dynamic> overviewServices() => get('overview.services');
-  Future<dynamic> backups() => get('user.getBackups');
+
+  // Dokploy's inventory response can include account and destination details.
+  // Keep only control-plane backup IDs, never the rest of the response.
+  Future<Set<String>> controlPlaneBackupIds() async {
+    final raw = await _backupHealthRead('user.getBackups');
+    if (raw is! Map || raw['backups'] is! List) {
+      throw _backupResponseUnavailable;
+    }
+    return {
+      for (final item in raw['backups'] as List)
+        if (item is Map && item['databaseType'] == 'web-server')
+          _checkedBackupId(item['backupId']),
+    };
+  }
+
+  Future<({BackupArchive? latest, bool incomplete})> controlPlaneArchives(
+    String backupId,
+  ) async {
+    final id = _checkedBackupId(backupId);
+    final raw = await _backupHealthRead('trpc/backup.listBackupFilesByBackupId', {
+      'input': jsonEncode({
+        'json': {'backupId': id},
+      }),
+    });
+    final result = raw is Map ? raw['result'] : null;
+    final data = result is Map ? result['data'] : null;
+    final files = data is Map ? data['json'] : null;
+    if (files is! List) throw _backupResponseUnavailable;
+
+    BackupArchive? latest;
+    var incomplete = false;
+    for (final file in files) {
+      if (file is! Map || file['Name'] is! String || file['IsDir'] is! bool) {
+        incomplete = true;
+        continue;
+      }
+      final name = file['Name'] as String;
+      if (file['IsDir'] == true ||
+          _controlPlaneArchiveName.firstMatch(name)?.end != name.length) {
+        continue;
+      }
+      final size = file['Size'];
+      final rawTime = file['ModTime'];
+      final modifiedAt = rawTime is String &&
+              rawTime.length <= 40 &&
+              _backupTimestamp.firstMatch(rawTime)?.end == rawTime.length
+          ? DateTime.tryParse(rawTime)
+          : null;
+      if (size is! int ||
+          size <= 0 ||
+          modifiedAt == null ||
+          modifiedAt.year < 2000 ||
+          modifiedAt.isAfter(DateTime.now().add(const Duration(minutes: 5)))) {
+        incomplete = true;
+        continue;
+      }
+      if (latest == null || modifiedAt.isAfter(latest.modifiedAt)) {
+        latest = BackupArchive(
+          modifiedAt: modifiedAt.toUtc(),
+          sizeBytes: size,
+          encrypted: name.endsWith('.zip.bin'),
+        );
+      }
+    }
+    return (latest: latest, incomplete: incomplete);
+  }
+
+  static final _controlPlaneArchiveName =
+      RegExp(r'^webserver-backup-[^/\r\n]+\.zip(?:\.bin)?$');
+  static final _backupTimestamp = RegExp(
+      r'^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})$');
+  static final _backupId = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
+
+  static String _checkedBackupId(Object? id) {
+    if (id is! String || _backupId.firstMatch(id)?.end != id.length) {
+      throw _backupResponseUnavailable;
+    }
+    return id;
+  }
+
+  static const _backupResponseUnavailable = DokployFailure(
+    kind: DokployFailureKind.unsupportedFeature,
+    operation: 'backup health',
+    message: 'Dokploy did not return verifiable backup information.',
+  );
+
+  Future<dynamic> _backupHealthRead(
+    String procedure, [
+    Map<String, dynamic>? query,
+  ]) async {
+    if (_baseUri.scheme != 'https') {
+      throw const DokployFailure(
+        kind: DokployFailureKind.tlsFailure,
+        operation: 'backup health',
+        message: 'Connect over HTTPS to check backup health.',
+      );
+    }
+    try {
+      return (await _dio.get<dynamic>(
+        procedure,
+        queryParameters: query,
+        options: Options(followRedirects: false),
+      )).data;
+    } on DioException catch (error) {
+      final failure = mapDioFailure(error, procedure);
+      // Do not surface raw Dokploy errors; they can contain storage details.
+      throw DokployFailure(
+        kind: failure.kind,
+        operation: 'backup health',
+        message: 'Dokploy could not check backup storage.',
+      );
+    }
+  }
+
   Future<dynamic> backupFiles({
     required String destinationId,
     String search = '',
@@ -551,6 +693,13 @@ class _SafeHttpLogger extends Interceptor {
   bool _omitResponseDetails(RequestOptions options) {
     final procedure = options.uri.pathSegments.lastOrNull ?? '';
     return procedure.startsWith('domain.') ||
+        const {
+          'settings.getDokployVersion',
+          'settings.getUpdateData',
+          'settings.updateServer',
+        }.contains(procedure) ||
+        procedure.startsWith('backup.') ||
+        procedure == 'user.getBackups' ||
         procedure.startsWith('rollback.') ||
         (procedure == 'deployment.allByType' &&
             options.queryParameters['type'] == 'application');
@@ -609,6 +758,9 @@ class _SafeHttpLogger extends Interceptor {
 
   Uri _safeUri(Uri uri) {
     if (uri.queryParameters.isEmpty) return uri;
+    if ((uri.pathSegments.lastOrNull ?? '').startsWith('backup.')) {
+      return uri.replace(queryParameters: {'query': '<redacted>'});
+    }
     return uri.replace(
       queryParameters: uri.queryParameters.map(
         (key, value) => MapEntry(

@@ -1,7 +1,10 @@
+import '../domain/dokploy_update.dart';
 import '../domain/models.dart';
 import '../domain/terminal_session.dart';
 
 abstract interface class DokployRepository {
+  Future<DokployUpdate> dokployUpdate();
+  Future<void> upgradeDokploy();
   Future<ServerDiagnostics> serverDiagnostics({String? serverId});
   Future<Map<String, dynamic>> serverSecurity(String serverId);
   Future<List<ContainerInstance>> serverContainers({String? serverId});
@@ -23,7 +26,7 @@ abstract interface class DokployRepository {
   Future<String> composePreview(ServiceModel service);
   Future<List<DeploymentModel>> deployments();
   Future<List<ServerModel>> servers();
-  Future<List<BackupModel>> backups();
+  Future<BackupHealth> backupHealth();
   Future<List<ScheduleModel>> schedules();
   Future<List<DomainModel>> domains();
   Future<TraefikRequestPage> traefikRequests({int limit = 200});

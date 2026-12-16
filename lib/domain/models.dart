@@ -406,20 +406,31 @@ class ServerModel {
       );
 }
 
-class BackupModel {
-  const BackupModel(
-      {required this.id,
-      required this.name,
-      required this.target,
-      required this.status,
-      required this.createdAt,
-      required this.sizeMb,
-      this.nextRun});
-  final String id, name, target;
-  final HealthState status;
-  final DateTime createdAt;
-  final double sizeMb;
-  final DateTime? nextRun;
+/// An archive reported by the configured backup storage, not a restore check.
+class BackupArchive {
+  const BackupArchive({
+    required this.modifiedAt,
+    required this.sizeBytes,
+    required this.encrypted,
+  });
+
+  final DateTime modifiedAt;
+  final int sizeBytes;
+  final bool encrypted;
+}
+
+enum BackupHealthState { archiveFound, noConfiguration, noArchive, unavailable }
+
+class BackupHealth {
+  const BackupHealth({
+    required this.state,
+    this.latest,
+    this.incomplete = false,
+  });
+
+  final BackupHealthState state;
+  final BackupArchive? latest;
+  final bool incomplete;
 }
 
 class ScheduleModel {

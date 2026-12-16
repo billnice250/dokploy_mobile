@@ -992,7 +992,7 @@ class SettingsScreen extends ConsumerWidget {
     ref.invalidate(servicesProvider);
     ref.invalidate(deploymentsProvider);
     ref.invalidate(serversProvider);
-    ref.invalidate(backupsProvider);
+    ref.invalidate(backupHealthProvider);
     ref.invalidate(schedulesProvider);
     ref.invalidate(domainsProvider);
   }

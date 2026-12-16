@@ -5,6 +5,7 @@ import '../data/dokploy_api.dart';
 import '../data/mock_repository.dart';
 import '../data/notification_store.dart';
 import '../data/repository.dart';
+import '../domain/dokploy_update.dart';
 import '../domain/models.dart';
 import '../domain/notifications.dart';
 
@@ -34,6 +35,25 @@ final currentInstanceProvider = StateProvider<DokployInstance>(
 final capabilitiesProvider = FutureProvider<CapabilitySet>(
   (ref) => ref.watch(repositoryProvider).capabilities(),
 );
+final dokployUpdateProvider = FutureProvider<DokployUpdate>((ref) {
+  final instance = ref.watch(currentInstanceProvider);
+  final repository = ref.watch(repositoryProvider);
+  if (instance.demo) return const DokployUpdate();
+  return repository.dokployUpdate();
+});
+
+final pendingDokployUpgradesProvider =
+    StateProvider<Map<String, DokployVersion>>((ref) => const {});
+
+String dokployUpdateInstanceKey(DokployInstance instance) {
+  final uri = Uri.tryParse(instance.baseUrl.trim());
+  return uri != null &&
+          uri.host.isNotEmpty &&
+          (uri.scheme == 'https' || uri.scheme == 'http')
+      ? uri.origin
+      : instance.id;
+}
+
 final dashboardProvider = FutureProvider(
   (ref) => ref.watch(repositoryProvider).dashboard(),
 );
@@ -66,8 +86,8 @@ final serviceContainersProvider =
 final traefikRequestsProvider = FutureProvider(
   (ref) => ref.watch(repositoryProvider).traefikRequests(),
 );
-final backupsProvider = FutureProvider(
-  (ref) => ref.watch(repositoryProvider).backups(),
+final backupHealthProvider = FutureProvider.autoDispose(
+  (ref) => ref.watch(repositoryProvider).backupHealth(),
 );
 final schedulesProvider = FutureProvider(
   (ref) => ref.watch(repositoryProvider).schedules(),

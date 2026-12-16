@@ -6,6 +6,8 @@ import '../screens/activity.dart';
 import '../screens/servers.dart';
 import '../screens/service_detail.dart';
 import '../screens/operations.dart';
+import '../screens/dokploy_update.dart';
+import '../screens/backup_health.dart';
 import '../screens/settings.dart';
 import '../screens/deployment_detail.dart';
 import '../screens/notifications.dart';
@@ -51,6 +53,8 @@ final router = GoRouter(routes: [
             deploymentId: s.pathParameters['id']!,
           )),
   GoRoute(path: '/operations', builder: (c, s) => const OperationsScreen()),
+  GoRoute(path: '/dokploy-updates', builder: (c, s) => const DokployUpdateScreen()),
+  GoRoute(path: '/backup-health', builder: (c, s) => const BackupHealthScreen()),
   GoRoute(path: '/databases', builder: (c, s) => const DatabasesScreen()),
   GoRoute(path: '/widgets', builder: (c, s) => const WidgetsScreen()),
   GoRoute(

@@ -6,6 +6,7 @@ import 'dokploy_api.dart';
 import 'repository.dart';
 import '../domain/terminal_session.dart';
 import '../domain/failures.dart';
+import '../domain/dokploy_update.dart';
 import '../domain/models.dart';
 
 class RealDokployRepository implements DokployRepository {
@@ -16,6 +17,33 @@ class RealDokployRepository implements DokployRepository {
   dynamic _projectsCache;
   DateTime? _projectsCachedAt;
   Future<List<DeploymentModel>>? _deploymentsRequest;
+
+  @override
+  Future<DokployUpdate> dokployUpdate() async {
+    final installed = DokployVersion.parse(await api.installedDokployVersion());
+    final dynamic status;
+    try {
+      status = await api.dokployUpdateStatus();
+    } on DokployFailure {
+      return DokployUpdate(installed: installed);
+    }
+    return DokployUpdate(
+      installed: installed,
+      latest: DokployVersion.parse(status is Map ? status['latestVersion'] : null),
+      offered: status is Map && status['updateAvailable'] == true,
+    );
+  }
+
+  @override
+  Future<void> upgradeDokploy() async {
+    if (await api.requestDokployUpgrade() != true) {
+      throw const DokployFailure(
+        kind: DokployFailureKind.unknown,
+        operation: 'Dokploy upgrade',
+        message: 'Dokploy did not acknowledge the upgrade request.',
+      );
+    }
+  }
 
   @override
   Future<ServerDiagnostics> serverDiagnostics({String? serverId}) async {
@@ -1289,27 +1317,45 @@ class RealDokployRepository implements DokployRepository {
         message: 'This API token does not grant access to $operation.',
       );
   @override
-  Future<List<BackupModel>> backups() async {
-    if (!(await capabilities()).backups) return const [];
-    final raw = await api.backups();
-    return _list(raw)
-        .whereType<Map>()
-        .map((item) {
-          final id = _s(item, ['backupId', 'id']);
-          return BackupModel(
-            id: id,
-            name: _s(item, ['name', 'prefix'], 'Backup'),
-            target: _s(item, ['serviceName', 'database', 'appName'], 'Service'),
-            status: _state(_s(item, ['status', 'lastStatus'], 'unknown')),
-            createdAt: DateTime.tryParse(_s(item,
-                    ['lastBackup', 'lastRun', 'updatedAt', 'createdAt'])) ??
-                DateTime.fromMillisecondsSinceEpoch(0),
-            sizeMb: _d(item['size']) / (1024 * 1024),
-            nextRun: DateTime.tryParse(_s(item, ['nextRun', 'nextRunAt'])),
-          );
-        })
-        .where((backup) => backup.id.isNotEmpty)
-        .toList();
+  Future<BackupHealth> backupHealth() async {
+    final ids = await api.controlPlaneBackupIds();
+    if (ids.isEmpty) {
+      return const BackupHealth(state: BackupHealthState.noConfiguration);
+    }
+    // These queries hit backup storage. Check at most eight configured jobs
+    // and don't let one failed location hide evidence from the others.
+    const maxChecks = 8;
+    var incomplete = ids.length > maxChecks;
+    BackupArchive? latest;
+    final selected = ids.take(maxChecks).toList();
+    for (var index = 0; index < selected.length; index += 2) {
+      final results = await Future.wait(
+        selected.skip(index).take(2).map((id) async {
+          try {
+            return await api.controlPlaneArchives(id);
+          } on DokployFailure {
+            return (latest: null, incomplete: true);
+          }
+        }),
+      );
+      for (final archives in results) {
+        incomplete |= archives.incomplete;
+        final archive = archives.latest;
+        if (archive != null &&
+            (latest == null || archive.modifiedAt.isAfter(latest.modifiedAt))) {
+          latest = archive;
+        }
+      }
+    }
+    return BackupHealth(
+      state: latest != null
+          ? BackupHealthState.archiveFound
+          : incomplete
+              ? BackupHealthState.unavailable
+              : BackupHealthState.noArchive,
+      latest: latest,
+      incomplete: incomplete,
+    );
   }
 
   @override
