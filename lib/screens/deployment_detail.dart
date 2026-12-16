@@ -7,9 +7,21 @@ import 'package:intl/intl.dart';
 
 import '../core/providers.dart';
 import '../core/app_notice.dart';
+import '../core/biometric_confirmation.dart';
 import '../core/theme.dart';
 import '../core/widgets.dart';
+import '../domain/failures.dart';
 import '../domain/models.dart';
+
+typedef _RollbackKey = ({String applicationId, String deploymentId});
+
+final _rollbackTargetProvider =
+    FutureProvider.autoDispose.family<DeploymentRollback?, _RollbackKey>(
+  (ref, key) => ref.watch(repositoryProvider).rollbackTarget(
+        key.applicationId,
+        key.deploymentId,
+      ),
+);
 
 class DeploymentDetailScreen extends ConsumerStatefulWidget {
   const DeploymentDetailScreen({super.key, required this.deploymentId});
@@ -32,6 +44,8 @@ class _DeploymentDetailScreenState
   bool _autoRefresh = false;
   bool _followingActiveDeployment = false;
   HealthState? _lastObservedStatus;
+  bool _rollingBack = false;
+  final _submittedRollbacks = <(String, String)>{};
 
   @override
   void dispose() {
@@ -105,6 +119,95 @@ class _DeploymentDetailScreenState
     );
   }
 
+  Future<void> _confirmRollback(
+      DeploymentModel deployment, DeploymentRollback target) async {
+    final instance = ref.read(currentInstanceProvider);
+    final repository = ref.read(repositoryProvider);
+    final requestKey = (instance.id, deployment.id);
+    final host = Uri.tryParse(instance.baseUrl)?.host ?? '';
+    final instanceLabel =
+        host.isEmpty ? instance.name : '${instance.name} ($host)';
+    bool isCurrent() =>
+        mounted &&
+        ModalRoute.of(context)?.isCurrent != false &&
+        identical(repository, ref.read(repositoryProvider)) &&
+        ref.read(currentInstanceProvider).id == instance.id;
+    if (_rollingBack || _submittedRollbacks.contains(requestKey)) return;
+    setState(() => _rollingBack = true);
+    try {
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text('Roll back ${deployment.service}?'),
+          content: Text(
+            'On $instanceLabel, Dokploy will restore the saved image '
+            '${target.image} and its deployment settings. This can briefly '
+            'interrupt service. It does not roll back database data.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Confirm rollback'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || confirm != true || !isCurrent()) return;
+      if (!await confirmSensitiveOperation(
+        context,
+        ref,
+        reason: 'Roll back ${deployment.service} on ${instance.name}.',
+      )) {
+        return;
+      }
+      if (!mounted || !isCurrent()) return;
+      await repository.rollbackDeployment(target);
+      _submittedRollbacks.add(requestKey);
+      if (!mounted || !isCurrent()) return;
+      ref.invalidate(deploymentsProvider);
+      DployGoNotice.show(
+        context,
+        title: 'Rollback sent',
+        message: 'Check the app and its logs to confirm it recovered.',
+      );
+    } on DokployFailure catch (failure) {
+      final uncertain = switch (failure.kind) {
+        DokployFailureKind.timeout ||
+        DokployFailureKind.connectionFailed ||
+        DokployFailureKind.server ||
+        DokployFailureKind.validation ||
+        DokployFailureKind.unknown =>
+          true,
+        _ => false,
+      };
+      if (uncertain) _submittedRollbacks.add(requestKey);
+      if (!mounted || !isCurrent()) return;
+      final message = switch (failure.kind) {
+        DokployFailureKind.conflict =>
+          'Deployment history changed. Review the current target.',
+        DokployFailureKind.unauthorized ||
+        DokployFailureKind.forbidden =>
+          'This API key is not allowed to roll back the deployment.',
+        _ when uncertain =>
+          'The outcome could not be confirmed. Check the app before retrying.',
+        _ =>
+          'Dokploy did not confirm the rollback. Check the app and its logs.',
+      };
+      DployGoNotice.show(context,
+          message: message, tone: DployGoNoticeTone.warning);
+      ref.invalidate(_rollbackTargetProvider((
+        applicationId: target.applicationId,
+        deploymentId: deployment.id,
+      )));
+    } finally {
+      if (mounted) setState(() => _rollingBack = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final deployments = ref.watch(deploymentsProvider);
@@ -113,6 +216,18 @@ class _DeploymentDetailScreenState
         .firstOrNull;
     if (deployment != null) _observeStatus(deployment.status);
     _logsRequest ??= _loadLogs();
+    final instance = ref.watch(currentInstanceProvider);
+    final rollbackKey = deployment != null &&
+            deployment.status == HealthState.failed &&
+            deployment.applicationId.isNotEmpty &&
+            !instance.demo
+        ? (applicationId: deployment.applicationId, deploymentId: deployment.id)
+        : null;
+    final rollback = rollbackKey == null ||
+            _submittedRollbacks
+                .contains((instance.id, rollbackKey.deploymentId))
+        ? null
+        : ref.watch(_rollbackTargetProvider(rollbackKey)).asData?.value;
 
     return Scaffold(
       appBar: AppBar(
@@ -122,6 +237,9 @@ class _DeploymentDetailScreenState
             tooltip: 'Refresh deployment',
             onPressed: () {
               _refreshDeploymentAndLogs();
+              if (rollbackKey != null) {
+                ref.invalidate(_rollbackTargetProvider(rollbackKey));
+              }
             },
             icon: const Icon(Icons.refresh),
           ),
@@ -136,6 +254,17 @@ class _DeploymentDetailScreenState
           : Column(
               children: [
                 _DeploymentSummary(deployment),
+                if (rollback != null)
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.history),
+                    title: const Text('Roll back to previous deployment'),
+                    subtitle: Text(rollback.image,
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                    onTap: _rollingBack
+                        ? null
+                        : () => _confirmRollback(deployment, rollback),
+                  ),
                 const Divider(height: 1),
                 _LogToolbar(
                   tail: _tail,

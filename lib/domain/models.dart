@@ -287,6 +287,29 @@ class ServiceModel {
       );
 }
 
+class DeploymentRollback {
+  const DeploymentRollback({
+    required this.applicationId,
+    required this.failedDeploymentId,
+    required this.targetDeploymentId,
+    required this.rollbackId,
+    required this.image,
+    required this.createdAt,
+  });
+
+  final String applicationId, failedDeploymentId, targetDeploymentId;
+  final String rollbackId, image;
+  final DateTime createdAt;
+
+  bool matches(DeploymentRollback other) =>
+      applicationId == other.applicationId &&
+      failedDeploymentId == other.failedDeploymentId &&
+      targetDeploymentId == other.targetDeploymentId &&
+      rollbackId == other.rollbackId &&
+      image == other.image &&
+      createdAt == other.createdAt;
+}
+
 class DeploymentModel {
   const DeploymentModel(
       {required this.id,
@@ -294,6 +317,7 @@ class DeploymentModel {
       required this.status,
       required this.createdAt,
       this.serviceId = '',
+      this.applicationId = '',
       this.commit = '',
       this.branch = 'main',
       this.message = '',
@@ -305,6 +329,7 @@ class DeploymentModel {
   final String id,
       service,
       serviceId,
+      applicationId,
       commit,
       branch,
       message,

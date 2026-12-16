@@ -244,6 +244,12 @@ class DokployApi {
 
   Future<dynamic> deploymentsByApplication(String id) =>
       get('deployment.all', {'applicationId': id});
+  Future<dynamic> applicationRollbackHistory(String applicationId) =>
+      get('deployment.allByType', {'type': 'application', 'id': applicationId});
+
+  Future<void> rollBack(String rollbackId) async =>
+      post('rollback.rollback', {'rollbackId': rollbackId});
+
   Future<dynamic> deploymentsByCompose(String id) =>
       get('deployment.allByCompose', {'composeId': id});
   Future<dynamic> deploymentsCentralized() => get('deployment.allCentralized');
@@ -518,7 +524,7 @@ class _SafeHttpLogger extends Interceptor {
       '${_safeUri(response.requestOptions.uri)} '
       '(${_elapsed(response.requestOptions)})',
     );
-    if (!_isDomainRequest(response.requestOptions)) {
+    if (!_omitResponseDetails(response.requestOptions)) {
       _write('  response: ${_format(response.data)}');
     }
     handler.next(response);
@@ -532,7 +538,7 @@ class _SafeHttpLogger extends Interceptor {
       '${error.requestOptions.method} ${_safeUri(error.requestOptions.uri)} '
       '(${_elapsed(error.requestOptions)})',
     );
-    if (!_isDomainRequest(error.requestOptions)) {
+    if (!_omitResponseDetails(error.requestOptions)) {
       if (response?.data != null) {
         _write('  response: ${_format(response?.data)}');
       }
@@ -541,9 +547,14 @@ class _SafeHttpLogger extends Interceptor {
     handler.next(error);
   }
 
-  // The domain endpoints can return a bare list (no key to redact).
-  bool _isDomainRequest(RequestOptions options) =>
-      options.uri.pathSegments.lastOrNull?.startsWith('domain.') ?? false;
+  // These endpoints can expose private addresses, images, and settings.
+  bool _omitResponseDetails(RequestOptions options) {
+    final procedure = options.uri.pathSegments.lastOrNull ?? '';
+    return procedure.startsWith('domain.') ||
+        procedure.startsWith('rollback.') ||
+        (procedure == 'deployment.allByType' &&
+            options.queryParameters['type'] == 'application');
+  }
 
   String _elapsed(RequestOptions options) {
     final started = options.extra['_dokployLogStartedAt'];
@@ -592,7 +603,8 @@ class _SafeHttpLogger extends Interceptor {
         normalized.contains('authorization') ||
         normalized.contains('cookie') ||
         normalized == 'env' ||
-        normalized == 'domains';
+        normalized == 'domains' ||
+        normalized == 'fullcontext';
   }
 
   Uri _safeUri(Uri uri) {
