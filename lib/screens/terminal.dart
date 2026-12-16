@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:xterm/xterm.dart';
 import '../core/providers.dart';
@@ -24,7 +23,9 @@ class TerminalScreen extends ConsumerStatefulWidget {
 
 class _TerminalScreenState extends ConsumerState<TerminalScreen>
     with WidgetsBindingObserver {
-  final _terminal = Terminal(maxLines: 2000);
+  final _terminal = _SshTerminal();
+  final _terminalViewKey = GlobalKey<TerminalViewState>();
+  final _terminalFocus = FocusNode(debugLabel: 'SSH terminal');
   final _username = TextEditingController(text: 'root');
   final _port = TextEditingController(text: '22');
   TerminalSession? _session;
@@ -44,6 +45,8 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen>
 
   Future<void> _disconnect() async {
     _generation++;
+    _terminalViewKey.currentState?.closeKeyboard();
+    _terminalFocus.unfocus();
     final session = _session;
     _session = null;
     final subscription = _subscription;
@@ -108,6 +111,14 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen>
         _connecting = false;
         _status = 'Connected';
       });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !identical(_session, session)) return;
+        if (_isMobile) {
+          _terminalViewKey.currentState?.requestKeyboard();
+        } else {
+          _terminalFocus.requestFocus();
+        }
+      });
     } catch (_) {
       if (mounted && generation == _generation) {
         setState(() {
@@ -119,7 +130,13 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen>
     }
   }
 
+  bool get _isMobile =>
+      Theme.of(context).platform == TargetPlatform.iOS ||
+      Theme.of(context).platform == TargetPlatform.android;
+
   void _ended(String message) {
+    _terminalViewKey.currentState?.closeKeyboard();
+    _terminalFocus.unfocus();
     final session = _session;
     _session = null;
     unawaited(session?.close());
@@ -139,12 +156,14 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen>
     unawaited(_session?.close());
     _username.dispose();
     _port.dispose();
+    _terminalFocus.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     ref.listen(repositoryProvider, (_, next) => unawaited(_disconnect()));
+    final connected = _session != null;
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Scaffold(
       resizeToAvoidBottomInset: true,
@@ -207,91 +226,123 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen>
                     padding: const EdgeInsets.all(10),
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(12),
-                      child: TerminalView(_terminal,
-                          autofocus: true,
-                          keyboardType: TextInputType.text,
-                          textStyle: const TerminalStyle(fontSize: 13)),
+                      child: TerminalView(
+                        _terminal,
+                        key: _terminalViewKey,
+                        focusNode: _terminalFocus,
+                        readOnly: !connected,
+                        deleteDetection: _isMobile,
+                        keyboardType: TextInputType.multiline,
+                        textStyle: const TerminalStyle(fontSize: 13),
+                      ),
                     )))),
-        if (_session != null)
-          Container(
-            width: double.infinity,
+        if (connected)
+          DecoratedBox(
             decoration: BoxDecoration(
               color: Theme.of(context).colorScheme.surfaceContainer,
               border: Border(
-                  top: BorderSide(
-                      color: Theme.of(context).colorScheme.outlineVariant)),
-            ),
-            child: SafeArea(
-              top: false,
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                child: Row(children: [
-                  _TerminalKey(
-                      label: '⌫',
-                      tooltip: 'Backspace',
-                      onPressed: () => _session?.write('\x7f')),
-                  _TerminalKey(
-                      label: 'Tab', onPressed: () => _session?.write('\t')),
-                  _TerminalKey(
-                      label: 'Esc', onPressed: () => _session?.write('\x1b')),
-                  _TerminalKey(
-                      label: 'Ctrl-C',
-                      onPressed: () => _session?.write('\x03')),
-                  _TerminalKey(
-                      label: 'Ctrl-D',
-                      onPressed: () => _session?.write('\x04')),
-                  _TerminalKey(
-                      label: '↑', onPressed: () => _session?.write('\x1b[A')),
-                  _TerminalKey(
-                      label: '↓', onPressed: () => _session?.write('\x1b[B')),
-                  _TerminalKey(
-                      label: '←', onPressed: () => _session?.write('\x1b[D')),
-                  _TerminalKey(
-                      label: '→', onPressed: () => _session?.write('\x1b[C')),
-                  _TerminalKey(
-                      label: 'Enter', onPressed: () => _session?.write('\r')),
-                  if (keyboardOpen)
-                    IconButton(
-                      tooltip: 'Hide keyboard',
-                      onPressed: () => SystemChannels.textInput
-                          .invokeMethod<void>('TextInput.hide'),
-                      icon: const Icon(Icons.keyboard_hide_outlined),
-                    ),
-                ]),
+                top: BorderSide(
+                  color: Theme.of(context).colorScheme.outlineVariant,
+                ),
               ),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Row(
+                      children: [
+                        _key('Tab', TerminalKey.tab),
+                        _key('↑', TerminalKey.arrowUp, 'Up arrow'),
+                        _key('↓', TerminalKey.arrowDown, 'Down arrow'),
+                        _key('←', TerminalKey.arrowLeft, 'Left arrow'),
+                        _key('→', TerminalKey.arrowRight, 'Right arrow'),
+                        _key('Esc', TerminalKey.escape),
+                        _key('Enter', TerminalKey.enter),
+                        _key('⌫', TerminalKey.backspace, 'Backspace'),
+                        _key('Ctrl-C', TerminalKey.keyC, null, true),
+                        _key('Ctrl-D', TerminalKey.keyD, null, true),
+                      ],
+                    ),
+                  ),
+                ),
+                if (_isMobile)
+                  IconButton(
+                    tooltip: keyboardOpen ? 'Hide keyboard' : 'Show keyboard',
+                    onPressed: () {
+                      final view = _terminalViewKey.currentState;
+                      if (keyboardOpen) {
+                        view?.closeKeyboard();
+                      } else {
+                        view?.requestKeyboard();
+                      }
+                    },
+                    icon: Icon(
+                      keyboardOpen
+                          ? Icons.keyboard_hide_outlined
+                          : Icons.keyboard_outlined,
+                    ),
+                  ),
+              ],
             ),
           ),
       ])),
     );
   }
+
+  Widget _key(
+    String label,
+    TerminalKey key, [
+    String? tooltip,
+    bool ctrl = false,
+  ]) {
+    final button = TextButton(
+      onPressed: () => _terminal.keyInput(key, ctrl: ctrl),
+      style: TextButton.styleFrom(
+        minimumSize: const Size(44, 44),
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+      ),
+      child: Text(label),
+    );
+    return tooltip == null ? button : Tooltip(message: tooltip, child: button);
+  }
 }
 
-class _TerminalKey extends StatelessWidget {
-  const _TerminalKey(
-      {required this.label, required this.onPressed, this.tooltip});
-  final String label;
-  final String? tooltip;
-  final VoidCallback? onPressed;
+class _SshTerminal extends Terminal {
+  _SshTerminal() : super(maxLines: 2000);
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 3),
-        child: OutlinedButton(
-          onPressed: onPressed,
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size(46, 40),
-            padding: const EdgeInsets.symmetric(horizontal: 11),
-            backgroundColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-          ),
-          child: tooltip == null
-              ? Text(label,
-                  style: const TextStyle(
-                      fontSize: 12, fontWeight: FontWeight.w600))
-              : Tooltip(
-                  message: tooltip!,
-                  child: Text(label, style: const TextStyle(fontSize: 18))),
-        ),
-      );
+  bool keyInput(TerminalKey key,
+      {bool shift = false, bool alt = false, bool ctrl = false}) {
+    // xterm 4.0 uses keypad mode for arrows. A shell app can set cursor
+    // mode independently (DECCKM), for both touch and hardware arrows.
+    if (!shift && !alt && !ctrl && cursorKeysMode != appKeypadMode) {
+      final direction = switch (key) {
+        TerminalKey.arrowUp => 'A',
+        TerminalKey.arrowDown => 'B',
+        TerminalKey.arrowRight => 'C',
+        TerminalKey.arrowLeft => 'D',
+        _ => null,
+      };
+      if (direction != null) {
+        final prefix = cursorKeysMode ? '\x1bO' : '\x1b[';
+        onOutput?.call('$prefix$direction');
+        return true;
+      }
+    }
+    return super.keyInput(key, shift: shift, alt: alt, ctrl: ctrl);
+  }
+
+  @override
+  void textInput(String text) {
+    // The IME can insert LF for Return. Route it like the Enter key without
+    // changing control characters sent directly by a hardware keyboard.
+    if (text == '\n') {
+      keyInput(TerminalKey.enter);
+    } else {
+      super.textInput(text);
+    }
+  }
 }
