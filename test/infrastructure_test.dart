@@ -6,11 +6,14 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:dokploy_mobile/core/router.dart';
+import 'package:dokploy_mobile/core/widgets.dart';
 import 'package:dokploy_mobile/data/dokploy_api.dart';
 import 'package:dokploy_mobile/data/real_repository.dart';
 import 'package:dokploy_mobile/domain/terminal_session.dart';
 import 'package:dokploy_mobile/domain/models.dart';
 import 'package:dokploy_mobile/screens/server_containers.dart';
+import 'package:dokploy_mobile/screens/servers.dart';
 import 'package:dokploy_mobile/screens/terminal.dart';
 
 void main() {
@@ -86,6 +89,26 @@ void main() {
     await session.close();
     await subscription.cancel();
     await server.close(force: true);
+  });
+
+  testWidgets('Power tools Terminal is available and opens Servers',
+      (tester) async {
+    router.go('/operations');
+    await tester.pumpWidget(ProviderScope(
+        child: MaterialApp.router(routerConfig: router)));
+    await tester.pumpAndSettle();
+
+    final terminal = find.widgetWithText(ListTile, 'Terminal');
+    await tester.scrollUntilVisible(terminal, 200);
+    expect(
+        find.descendant(of: terminal, matching: find.byType(UpcomingBadge)),
+        findsNothing);
+    expect(find.text('Server SSH and container shells'), findsOneWidget);
+    await tester.tap(terminal);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ServersScreen), findsOneWidget);
+    expect(find.byType(TerminalScreen), findsNothing);
   });
 
   testWidgets('demo terminal disconnects when app backgrounds', (tester) async {
