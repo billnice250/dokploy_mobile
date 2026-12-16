@@ -403,6 +403,16 @@ services:
     ServiceEnvironment environment,
   ) async {}
   @override
+  Future<DeploymentRollback?> rollbackTarget(
+          String applicationId, String failedDeploymentId) async =>
+      null;
+
+  @override
+  Future<void> rollbackDeployment(DeploymentRollback target) async {
+    throw UnsupportedError('Rollback is not available in Demo mode.');
+  }
+
+  @override
   Future<void> cancelDeployment(String deploymentId) async {}
   @override
   Future<void> setupMonitoring({String? serverId}) async {}

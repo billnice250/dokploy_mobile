@@ -16,6 +16,11 @@ This document describes the code that exists today. It deliberately does not cou
 - Start, stop, and deploy Compose stacks.
 - List centralized deployments, open deployment detail, read bounded build
   logs, and request deployment cancellation.
+- For the latest failed application deployment, offer rollback only if Dokploy
+  reports an earlier successful snapshot for that application. Confirmation
+  and biometrics are required, and the target is rechecked before submitting.
+  This restores a saved app image and settings, not database data; the client
+  does not verify service recovery. Compose and demo rollback are unavailable.
 - List servers when the token has access. Server inventory is capability-gated;
   Dokploy 401/403 responses for `server.all` do not break project or deployment
   views authenticated by the same otherwise-valid token.

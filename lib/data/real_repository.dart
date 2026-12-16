@@ -335,6 +335,12 @@ class RealDokployRepository implements DokployRepository {
           id: _s(m, ['deploymentId', 'id']),
           service: _deploymentService(m),
           serviceId: _deploymentServiceId(m),
+          applicationId: _s(
+              m,
+              ['applicationId'],
+              m['application'] is Map
+                  ? _s(m['application'] as Map, ['applicationId'])
+                  : ''),
           status: _deploymentState(m['status']),
           createdAt: DateTime.tryParse(_s(m, ['createdAt'])) ?? DateTime.now(),
           startedAt: startedAt,
@@ -1184,6 +1190,89 @@ class RealDokployRepository implements DokployRepository {
       payload['createEnvFile'] = environment.createEnvFile;
     }
     return api.saveServiceEnvironment(_resourceName(service.kind), payload);
+  }
+
+  @override
+  Future<DeploymentRollback?> rollbackTarget(
+      String applicationId, String failedDeploymentId) async {
+    final caps = await capabilities();
+    if (applicationId.isEmpty ||
+        failedDeploymentId.isEmpty ||
+        !caps.deployments ||
+        !caps.lifecycle) {
+      return null;
+    }
+    final history = _list(await api.applicationRollbackHistory(applicationId));
+    if (history.isEmpty || history.first is! Map) return null;
+    if (history.whereType<Map>().any(
+        (row) => _deploymentState(row['status']) == HealthState.deploying)) {
+      return null;
+    }
+    final failed = history.first as Map;
+    if (_s(failed, ['deploymentId']) != failedDeploymentId ||
+        _s(failed, ['applicationId']) != applicationId ||
+        !const ['error', 'failed'].contains(failed['status'])) {
+      return null;
+    }
+    final failedAt = DateTime.tryParse(_s(failed, ['createdAt']));
+    if (failedAt == null) return null;
+    DeploymentRollback? latest;
+    for (final row in history.skip(1).whereType<Map>()) {
+      if (_s(row, ['applicationId']) != applicationId ||
+          row['status'] != 'done' ||
+          row['rollback'] is! Map) {
+        continue;
+      }
+      final rollback = row['rollback'] as Map;
+      final rawRollbackId = rollback['rollbackId'];
+      final rawImage = rollback['image'];
+      final targetId = row['deploymentId'];
+      if (rawRollbackId is! String ||
+          rawImage is! String ||
+          targetId is! String) {
+        continue;
+      }
+      final rollbackId = rawRollbackId.trim();
+      final image = rawImage.trim();
+      final createdAt = DateTime.tryParse(_s(row, ['createdAt']));
+      if (targetId.isEmpty ||
+          targetId == failedDeploymentId ||
+          rollbackId.isEmpty ||
+          image.isEmpty ||
+          _s(rollback, ['deploymentId']) != targetId ||
+          (_s(row, ['rollbackId']).isNotEmpty &&
+              _s(row, ['rollbackId']) != rollbackId) ||
+          createdAt == null ||
+          !createdAt.isBefore(failedAt) ||
+          (latest != null && !createdAt.isAfter(latest.createdAt))) {
+        continue;
+      }
+      latest = DeploymentRollback(
+        applicationId: applicationId,
+        failedDeploymentId: failedDeploymentId,
+        targetDeploymentId: targetId,
+        rollbackId: rollbackId,
+        image: image,
+        createdAt: createdAt,
+      );
+    }
+    return latest;
+  }
+
+  @override
+  Future<void> rollbackDeployment(DeploymentRollback target) async {
+    final current =
+        await rollbackTarget(target.applicationId, target.failedDeploymentId);
+    if (current == null || !target.matches(current)) {
+      throw const DokployFailure(
+        kind: DokployFailureKind.conflict,
+        operation: 'rollback.rollback',
+        message:
+            'Deployment history changed. Review the rollback target again.',
+      );
+    }
+    // Never retry a rollback mutation automatically.
+    await api.rollBack(current.rollbackId);
   }
 
   @override

@@ -46,6 +46,9 @@ abstract interface class DokployRepository {
     ServiceModel service,
     ServiceEnvironment environment,
   );
+  Future<DeploymentRollback?> rollbackTarget(
+      String applicationId, String failedDeploymentId);
+  Future<void> rollbackDeployment(DeploymentRollback target);
   Future<void> cancelDeployment(String deploymentId);
   Future<void> setupMonitoring({String? serverId});
   Future<void> pruneDocker({String? serverId});
