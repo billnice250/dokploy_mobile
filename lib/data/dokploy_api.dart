@@ -518,7 +518,9 @@ class _SafeHttpLogger extends Interceptor {
       '${_safeUri(response.requestOptions.uri)} '
       '(${_elapsed(response.requestOptions)})',
     );
-    _write('  response: ${_format(response.data)}');
+    if (!_isDomainRequest(response.requestOptions)) {
+      _write('  response: ${_format(response.data)}');
+    }
     handler.next(response);
   }
 
@@ -530,12 +532,18 @@ class _SafeHttpLogger extends Interceptor {
       '${error.requestOptions.method} ${_safeUri(error.requestOptions.uri)} '
       '(${_elapsed(error.requestOptions)})',
     );
-    if (response?.data != null) {
-      _write('  response: ${_format(response?.data)}');
+    if (!_isDomainRequest(error.requestOptions)) {
+      if (response?.data != null) {
+        _write('  response: ${_format(response?.data)}');
+      }
+      _write('  message: ${error.message}');
     }
-    _write('  message: ${error.message}');
     handler.next(error);
   }
+
+  // The domain endpoints can return a bare list (no key to redact).
+  bool _isDomainRequest(RequestOptions options) =>
+      options.uri.pathSegments.lastOrNull?.startsWith('domain.') ?? false;
 
   String _elapsed(RequestOptions options) {
     final started = options.extra['_dokployLogStartedAt'];
@@ -583,7 +591,8 @@ class _SafeHttpLogger extends Interceptor {
         normalized.contains('apikey') ||
         normalized.contains('authorization') ||
         normalized.contains('cookie') ||
-        normalized == 'env';
+        normalized == 'env' ||
+        normalized == 'domains';
   }
 
   Uri _safeUri(Uri uri) {

@@ -5,6 +5,7 @@ import 'package:dokploy_mobile/data/dokploy_api.dart';
 import 'package:dokploy_mobile/data/tls_credentials.dart';
 import 'package:dokploy_mobile/domain/failures.dart';
 import 'package:dokploy_mobile/domain/models.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -80,6 +81,30 @@ void main() {
     expect(input, contains('"pageSize":50'));
   });
 
+  test('debug logs omit standalone and embedded domain payloads', () async {
+    final logs = <String>[];
+    final previous = debugPrint;
+    debugPrint = (message, {wrapWidth}) {
+      if (message != null) logs.add(message);
+    };
+    addTearDown(() => debugPrint = previous);
+    final adapter = _RecordingAdapter(
+      response: '[{"host":"internal-only.example","path":"/private-route"}]',
+    );
+    final api = DokployApi(
+        baseUrl: 'https://dokploy.example.com',
+        apiKey: 'test-token',
+        adapter: adapter);
+    await api.domainsByApplication('app-1');
+    adapter.response = '{"domains":[{"host":"second-internal.example"}]}';
+    await api.application('app-1');
+    final log = logs.join('\n');
+    expect(log, contains('domain.byApplicationId'));
+    expect(log, isNot(contains('internal-only.example')));
+    expect(log, isNot(contains('/private-route')));
+    expect(log, isNot(contains('second-internal.example')));
+  });
+
   group('Dokploy transport failure mapping', () {
     test('maps unauthorized responses without exposing request headers', () {
       final request = RequestOptions(
@@ -135,7 +160,7 @@ void main() {
 class _RecordingAdapter implements HttpClientAdapter {
   _RecordingAdapter({this.response = '[]'});
 
-  final String response;
+  String response;
   RequestOptions? request;
 
   @override

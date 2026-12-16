@@ -334,6 +334,80 @@ void main() {
     expect(api.prunedServerId, 'server-1');
   });
 
+  test('lists distinct application URLs without using container ports',
+      () async {
+    final api = _DomainApi(applicationData: const {
+      'domains': [
+        {
+          'host': 'app.example.com',
+          'https': true,
+          'path': '/api',
+          'port': 8080
+        },
+        {'host': 'app.example.com', 'https': true, 'path': '/api'},
+        {'host': 'old.example.com', 'https': false, 'path': '/'},
+        {
+          'host': 'private.example.com',
+          'https': true,
+          'customEntrypoint': 'internal',
+        },
+        {'host': 'metadata.example.com', 'path': '/preview'},
+        {'host': 'https://other.example.com', 'https': true},
+        {'host': 'user:password@other.example.com', 'https': true},
+        {'host': 'app.example.com', 'path': '/hello\nworld', 'https': true},
+        {'host': 'app.example.com', 'path': '/hi?token=sample', 'https': true},
+        {'host': 'app.example.com', 'path': '/hi\u202e', 'https': true},
+      ],
+    });
+    final result = await RealDokployRepository(api).serviceDetails(
+      const ServiceModel(
+          id: 'app-1',
+          name: 'App',
+          kind: ServiceKind.application,
+          status: HealthState.healthy),
+    );
+    expect(api.requestedCompose, isNull);
+    expect(result.domainLinks.map((domain) => domain.label), [
+      'app.example.com/api',
+      'old.example.com',
+      'private.example.com',
+      'metadata.example.com/preview',
+    ]);
+    expect(result.domainLinks.map((domain) => domain.url?.toString()), [
+      'https://app.example.com/api',
+      'http://old.example.com',
+      null,
+      null,
+    ]);
+  });
+
+  test('reads Compose domains by ID when omitted from service detail',
+      () async {
+    final api = _DomainApi();
+    final result = await RealDokployRepository(api).serviceDetails(
+      const ServiceModel(
+          id: 'compose-1',
+          name: 'Before',
+          kind: ServiceKind.compose,
+          status: HealthState.healthy),
+    );
+    expect(api.requestedCompose, 'compose-1');
+    expect(result.name, 'Stack');
+    expect(result.domainLinks.single.url.toString(),
+        'https://stack.example.com/ui');
+  });
+
+  test('a denied domain lookup does not hide Compose detail', () async {
+    final result = await RealDokployRepository(_DomainApi(denyCompose: true))
+        .serviceDetails(const ServiceModel(
+            id: 'compose-1',
+            name: 'Before',
+            kind: ServiceKind.compose,
+            status: HealthState.healthy));
+    expect(result.name, 'Stack');
+    expect(result.domainLinks, isEmpty);
+  });
+
   test('hydrates application metadata and preserves monitoring units',
       () async {
     final api = _FakeApi(
@@ -399,6 +473,30 @@ DokployFailure _unauthorized(String operation) => DokployFailure(
       message: 'Unauthorized',
       statusCode: 401,
     );
+
+class _DomainApi extends _FakeApi {
+  _DomainApi({
+    Map<String, dynamic> applicationData = const {},
+    this.denyCompose = false,
+  }) : super(applicationPayload: applicationData);
+
+  final bool denyCompose;
+  String? requestedCompose;
+
+  @override
+  Future<dynamic> compose(String id) async => {'name': 'Stack'};
+
+  @override
+  Future<dynamic> domainsByCompose(String id) async {
+    requestedCompose = id;
+    if (denyCompose) throw _unauthorized('domain.byComposeId');
+    return {
+      'data': [
+        {'host': 'stack.example.com', 'path': '/ui', 'https': true},
+      ],
+    };
+  }
+}
 
 class _FakeApi extends DokployApi {
   _FakeApi({
