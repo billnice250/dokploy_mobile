@@ -18,6 +18,8 @@ class ServersScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final servers = ref.watch(serversProvider);
+    final canRead =
+        ref.watch(capabilitiesProvider).valueOrNull?.servers == true;
     final liveServer = ref.watch(liveControlPlaneMetricsProvider).valueOrNull;
     final instance = ref.watch(currentInstanceProvider);
     return Scaffold(
@@ -37,25 +39,29 @@ class ServersScreen extends ConsumerWidget {
         data: (rawItems) {
           final items = _mergeServerMetrics(rawItems, liveServer);
           return items.isEmpty
-              ? const Center(
+              ? Center(
                   child: Padding(
-                    padding: EdgeInsets.all(28),
+                    padding: const EdgeInsets.all(28),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.lock_outline,
+                        Icon(canRead ? Icons.dns_outlined : Icons.lock_outline,
                             size: 36, color: DokployTheme.muted),
-                        SizedBox(height: 12),
+                        const SizedBox(height: 12),
                         Text(
-                          'Server inventory unavailable',
-                          style: TextStyle(
+                          canRead
+                              ? 'No servers visible'
+                              : 'Server access unavailable',
+                          style: const TextStyle(
                               fontSize: 18, fontWeight: FontWeight.w700),
                         ),
-                        SizedBox(height: 6),
+                        const SizedBox(height: 6),
                         Text(
-                          'This API token may not include server access.',
+                          canRead
+                              ? 'Check server assignments and host monitoring in Dokploy.'
+                              : 'Check that your account and API key have server.read access in Dokploy.',
                           textAlign: TextAlign.center,
-                          style: TextStyle(color: DokployTheme.muted),
+                          style: const TextStyle(color: DokployTheme.muted),
                         ),
                       ],
                     ),

@@ -71,7 +71,8 @@ not live storage. Schedule and domain reads are implemented below.
 - Logs: bounded loading, filtering, tail selection, refresh, selection, long-press copy, and warning/error color are present. Service container log streams include `serviceId` as required by Dokploy v0.31. Live streaming, pause/resume, ranges, and export are not.
 - Servers: inventory is enriched with the latest `server.getServerMetrics`
   sample for configured remote servers. The Dokploy control-plane monitoring
-  configuration is also detected through `user.getMetricsToken`. Missing or
+  configuration is detected through `user.getMonitoringStatus` with a legacy
+  `user.getMetricsToken` fallback. Missing or
   unconfigured telemetry is shown as unavailable instead of a false `0%`.
   Metric parsing accepts wrapped responses and formatted percentages, and shows
   total/used/free storage when `totalDisk` is returned. Owners can configure

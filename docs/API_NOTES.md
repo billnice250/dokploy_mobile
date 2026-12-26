@@ -34,8 +34,13 @@ GET  /api/domain.byApplicationId?applicationId=...
 GET  /api/domain.byComposeId?composeId=...
 ```
 
-The latest stable Dokploy release checked for this audit is v0.31.4, released
-17 November 2026. Dokploy v0.31 adds server security inspection, observability
+Dokploy [v0.32.0](https://github.com/Dokploy/dokploy/releases/tag/v0.32.0)
+still gates `server.all` on `server.read` and filters by server assignments.
+Both v0.31.13 and v0.32.0 expose `user.getMonitoringStatus` and
+`server.getAgentMetrics` under `monitoring.read`. Omit `serverId` for the
+Dokploy host. Earlier installations can use the legacy metrics token path.
+
+Dokploy v0.31 adds server security inspection, observability
 exports, service transfers, and backup file listing/download flows. The public API reference documents four schedule types
 (`application`, `compose`, `server`, and `dokploy-server`) and domain reads by
 application or Compose service. The mobile adapter treats these optional reads

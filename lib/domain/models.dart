@@ -375,6 +375,7 @@ class ServerModel {
   double get diskFreeGb => diskTotalGb - diskUsedGb;
 
   ServerModel copyWith({
+    String? host,
     double? cpu,
     double? memory,
     double? disk,
@@ -390,7 +391,7 @@ class ServerModel {
       ServerModel(
         id: id,
         name: name,
-        host: host,
+        host: host ?? this.host,
         status: status,
         cpu: cpu ?? this.cpu,
         memory: memory ?? this.memory,

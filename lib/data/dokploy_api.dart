@@ -420,7 +420,29 @@ class DokployApi {
       );
   Future<dynamic> serverSecurity(String serverId) =>
       get('server.security', {'serverId': serverId});
-  Future<dynamic> metricsConfig() => get('user.getMetricsToken');
+  bool _usesAgent = false;
+
+  Future<dynamic> metricsConfig() async {
+    try {
+      final status = await get('user.getMonitoringStatus');
+      _usesAgent = true;
+      return status;
+    } on DokployFailure catch (error) {
+      if (error.kind != DokployFailureKind.notFound) rethrow;
+      _usesAgent = false;
+      return get('user.getMetricsToken');
+    }
+  }
+
+  Future<dynamic> agentMetrics({String? serverId}) async {
+    final result = await get('server.getAgentMetrics', {
+      'range': '1h',
+      if (serverId != null) 'serverId': serverId,
+    });
+    if (result is Map && result['points'] is List) _usesAgent = true;
+    return result;
+  }
+
   Future<dynamic> serverMetrics({
     required String url,
     required String token,
@@ -434,14 +456,15 @@ class DokployApi {
   Future<void> setupControlPlaneMonitoring(
     Map<String, dynamic> metricsConfig,
   ) async =>
-      post('admin.setupMonitoring', {'metricsConfig': metricsConfig});
+      post('admin.setupMonitoring',
+          {if (!_usesAgent) 'metricsConfig': metricsConfig});
   Future<void> setupServerMonitoring(
     String serverId,
     Map<String, dynamic> metricsConfig,
   ) async =>
       post('server.setupMonitoring', {
         'serverId': serverId,
-        'metricsConfig': metricsConfig,
+        if (!_usesAgent) 'metricsConfig': metricsConfig,
       });
   Future<void> cleanDockerPrune({String? serverId}) async => post(
         'settings.cleanDockerPrune',

@@ -397,7 +397,7 @@ class RealDokployRepository implements DokployRepository {
       final controlPlane = await _controlPlaneMetrics();
       if (controlPlane != null &&
           !servers.any((server) => server.host == controlPlane.host)) {
-        servers.insert(0, controlPlane);
+        return [controlPlane, ...servers];
       }
       return servers;
     } on DokployFailure catch (failure) {
@@ -421,6 +421,11 @@ class RealDokployRepository implements DokployRepository {
       metricsAvailable: false,
       monitoringConfigured: false,
     );
+    if (raw['metricsConfig'] == null &&
+        base.id.isNotEmpty &&
+        (await capabilities()).metrics) {
+      return _agentOrHealth(base, serverId: base.id);
+    }
     if (host.isEmpty) return base;
     final config = _mapAt(_mapAt(raw, 'metricsConfig'), 'server');
     final token = _s(config, ['token']);
@@ -437,10 +442,71 @@ class RealDokployRepository implements DokployRepository {
     return _serverHealthFallback(base, serverId: base.id);
   }
 
+  Future<ServerModel> _agentOrHealth(ServerModel base,
+      {String? serverId}) async {
+    try {
+      final data = await api.agentMetrics(serverId: serverId);
+      if (data is Map) {
+        final ip = _s(data, ['ip']);
+        base = base.copyWith(
+          host: serverId == null && ip.isNotEmpty ? ip : base.host,
+          monitoringConfigured: data['enabled'] == true,
+        );
+        final points = data['points'];
+        final point =
+            points is List ? points.whereType<Map>().lastOrNull : null;
+        if (point != null && point['cpu'] != null) {
+          const gib = 1024 * 1024 * 1024;
+          final ram = _d(point['memTotal']);
+          final disk = _d(point['diskTotal']);
+          if (ram > 0 &&
+              disk > 0 &&
+              point['memUsed'] != null &&
+              point['diskUsed'] != null) {
+            return base.copyWith(
+              cpu: _d(point['cpu']),
+              memory: _d(point['memUsed']) / ram * 100,
+              memoryUsedGb: _d(point['memUsed']) / gib,
+              memoryTotalGb: ram / gib,
+              disk: _d(point['diskUsed']) / disk * 100,
+              diskTotalGb: disk / gib,
+              uptimeSeconds: _d(point['uptime']).round(),
+              networkInKbps: _d(point['netRx']) / 1024,
+              networkOutKbps: _d(point['netTx']) / 1024,
+              metricsAvailable: true,
+            );
+          }
+        }
+      }
+    } on DokployFailure {
+      // Agent access is independent of Docker health access.
+    }
+    if (serverId == null) {
+      final free = await _freeHostMetrics(base);
+      if (free.metricsAvailable) return free;
+    }
+    return _serverHealthFallback(base, serverId: serverId);
+  }
+
   Future<ServerModel?> _controlPlaneMetrics() async {
+    const local = ServerModel(
+      id: 'dokploy-control-plane',
+      name: 'Dokploy host',
+      host: 'local',
+      status: HealthState.unknown,
+      cpu: 0,
+      memory: 0,
+      disk: 0,
+      metricsAvailable: false,
+      monitoringConfigured: false,
+    );
     try {
       final raw = await api.metricsConfig();
       if (raw is! Map || raw.isEmpty) return null;
+      if (raw.containsKey('enabled') && !raw.containsKey('metricsConfig')) {
+        return _agentOrHealth(
+            local.copyWith(monitoringConfigured: raw['enabled'] == true));
+      }
       final config = _mapAt(_mapAt(raw, 'metricsConfig'), 'server');
       final token = _s(config, ['token']);
       final host = _s(raw, ['serverIp'], 'localhost');
@@ -470,7 +536,8 @@ class RealDokployRepository implements DokployRepository {
       }
       return _serverHealthFallback(base);
     } on DokployFailure {
-      return null;
+      final health = await _serverHealthFallback(local);
+      return health.metricsAvailable ? health : null;
     }
   }
 
@@ -1494,6 +1561,13 @@ class RealDokployRepository implements DokployRepository {
     );
     try {
       final config = await api.metricsConfig();
+      if (config is Map &&
+          config['enabled'] == true &&
+          !config.containsKey('metricsConfig')) {
+        // Agent samples are loaded with inventory. Avoid overwriting them
+        // with container-only stats from the legacy WebSocket.
+        return;
+      }
       if (config is Map) {
         final host = _s(config, ['serverIp']);
         if (host.isNotEmpty) {
