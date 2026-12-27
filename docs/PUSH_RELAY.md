@@ -101,6 +101,28 @@ must never leave your network. Only selected, minimal notification fields should
 be delivered onward. The mobile app retrieves actual details from the active,
 locally configured instance.
 
+## Critical notification rules
+
+In the app, select which failure classes need immediate attention. The default
+is no critical rules. Rules are stored on each gateway subscription, separately
+for each local Dokploy instance, and are changed only using the device's
+management credential. An ordinary delivery token cannot set its own urgency.
+The gateway checks the event type and status, so a successful backup and a
+routine deployment are never promoted to critical merely because their titles
+look urgent. The supported classes are failed deployment, failed database backup,
+failed volume backup, failed control-plane backup, CPU threshold, and memory
+threshold. The corresponding events must be enabled in the Dokploy webhook.
+
+Critical-classified pushes use the dedicated Android high-importance notification
+channel and iOS Time Sensitive interruption level. Enable the Time Sensitive
+Notifications capability and appropriate app provisioning in Xcode; for Xcode
+Cloud set `DPLOYGO_APNS_TIME_SENSITIVE=true` alongside the APNs environment.
+Users retain control over
+notifications, Focus and Do Not Disturb. This is **not** Apple's Critical Alerts
+entitlement, which requires separate approval and user authorization to override
+silent mode; this implementation never requests that entitlement or bypasses it.
+Do not use these notifications as a sole safety-critical monitoring channel.
+
 ## HTTP contract
 
 All paths are relative to the gateway base URL. Device management and per-
@@ -113,8 +135,9 @@ particular subscription's delivery bearer only.
 | POST | `/v1/devices/register` | Register `{pushToken,platform}`; return `deviceId,managementToken` |
 | PATCH | `/v1/devices/{deviceId}` | Update the FCM `pushToken` after rotation |
 | DELETE | `/v1/devices/{deviceId}` | Revoke device and subscriptions |
-| POST | `/v1/devices/{deviceId}/subscriptions` | Create `{name}`; return `subscriptionId,deliveryToken,webhookUrl,pushUrl` |
-| GET | `/v1/devices/{deviceId}/subscriptions/{subscriptionId}` | Status and optional last-event timestamp |
+| POST | `/v1/devices/{deviceId}/subscriptions` | Create `{name,criticalEvents?}`; return `subscriptionId,deliveryToken,webhookUrl,pushUrl` |
+| GET | `/v1/devices/{deviceId}/subscriptions/{subscriptionId}` | Status, optional last-event timestamp and `criticalEvents` |
+| PATCH | `/v1/devices/{deviceId}/subscriptions/{subscriptionId}` | Update `{criticalEvents:[...]}`; empty list disables urgency |
 | DELETE | `/v1/devices/{deviceId}/subscriptions/{subscriptionId}` | Revoke sender and webhook |
 | POST | `/v1/devices/{deviceId}/subscriptions/{subscriptionId}/test` | Send a test alert |
 | POST | `/v1/hooks/dokploy/{subscriptionId}` | Accept Dokploy JSON with scoped delivery bearer |
@@ -131,9 +154,9 @@ credentials should never be displayed.
 Both mobile and backend should be tested independently. The repository's Go
 workflow runs tests and builds the binary, and Android CI exercises the app
 without Firebase configuration. The iOS compile-check workflow also compiles
-without signing or Firebase configuration. FlutterFire dependencies are pinned
-to the supported final CocoaPods SDK line for the current project; migrate the
-Apple dependency manager before adopting Firebase 13. Before enabling production push, verify an
+without signing or Firebase configuration, using Swift Package Manager only.
+The repository no longer needs a Podfile; CI explicitly rejects CocoaPods
+fallback. Use Xcode 26.2 or newer, as required by Firebase Swift packages. Before enabling production push, verify an
 actual authenticated Dokploy event, token rotation, revoke, a lost gateway
 connection, private proxy behavior, foreground/background delivery on physical
 Android and iPhone, and iOS archive signing. Publish the updated privacy notice

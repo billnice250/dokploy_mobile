@@ -57,6 +57,7 @@ class PushNotifications {
           permission.authorizationStatus != AuthorizationStatus.provisional) {
         throw const PushSetupException('Allow notifications in system settings first.');
       }
+      await LocalNotificationService.instance.preparePushChannels();
       await messaging.setAutoInitEnabled(true);
       if (Platform.isIOS) {
         for (var i = 0; i < 10 && await messaging.getAPNSToken() == null; i++) {
@@ -93,6 +94,7 @@ class PushNotifications {
       final device = await store.device(gateway);
       if (device == null) return;
       final messaging = await _init().timeout(const Duration(seconds: 10));
+      await LocalNotificationService.instance.preparePushChannels();
       await messaging.setAutoInitEnabled(true);
       await messaging.setForegroundNotificationPresentationOptions(alert: true, badge: true, sound: true);
       _refresh ??= messaging.onTokenRefresh.listen((token) async {
@@ -133,7 +135,7 @@ class PushNotifications {
           id: 'push-${message.messageId ?? now.microsecondsSinceEpoch}',
           instanceId: profile.id,
           deploymentId: '',
-          kind: status == 'error' || status == 'failed' ? NotificationEventKind.failed : NotificationEventKind.succeeded,
+          kind: status == 'error' || status == 'failed' || status == 'alert' ? NotificationEventKind.failed : NotificationEventKind.succeeded,
           title: message.notification?.title ?? 'Dokploy notification',
           body: message.notification?.body ?? 'An event was received.',
           createdAt: now,
@@ -144,7 +146,8 @@ class PushNotifications {
         if (!existing.any((item) => item.id == event.id)) {
           await notifications.add(event);
           _history.add(profile.id);
-          if (show) await LocalNotificationService.instance.show(event);
+          if (show) await LocalNotificationService.instance.show(event,
+            critical: message.data['critical'] == 'true');
         }
         return true;
       }

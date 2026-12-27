@@ -12,7 +12,7 @@ pwd
 ###################################
 # 2. INSTALL FLUTTER FROM GITHUB  #
 ###################################
-git clone https://github.com/flutter/flutter.git --depth 1 -b stable $HOME/flutter
+git clone https://github.com/flutter/flutter.git --depth 1 -b 3.44.1 "$HOME/flutter"
 
 ##########################################
 # 3. MAKE SURE CI USES *THIS* FLUTTER    #
@@ -23,6 +23,14 @@ export PATH="$FLUTTER_ROOT/bin:$PATH"
 echo "Using Flutter from:"
 which flutter
 flutter --version
+flutter config --enable-swift-package-manager
+sh scripts/check_ios_swiftpm.sh source
+# Refuse an accidental CocoaPods fallback while building native packages.
+NO_PODS_DIR=$(mktemp -d)
+trap 'rm -rf "$NO_PODS_DIR"' EXIT
+printf '#!/bin/sh\necho "CocoaPods is disabled for this build" >&2\nexit 1\n' > "$NO_PODS_DIR/pod"
+chmod +x "$NO_PODS_DIR/pod"
+export PATH="$NO_PODS_DIR:$PATH"
 
 ########################################
 # 4. CREATE REQUIRED PRIVATE ASSET FILE #
@@ -85,6 +93,18 @@ if [ -n "${DPLOYGO_APNS_ENVIRONMENT:-}" ]; then
     /usr/libexec/PlistBuddy -c "Add :aps-environment string $DPLOYGO_APNS_ENVIRONMENT" ios/Runner/Runner.entitlements
 fi
 
+# Time Sensitive is separate from Apple's restricted Critical Alerts.
+# Enable only after the app's capability and distribution provisioning are ready.
+if [ "${DPLOYGO_APNS_TIME_SENSITIVE:-false}" = true ]; then
+  if [ -z "${DPLOYGO_APNS_ENVIRONMENT:-}" ]; then
+    echo "DPLOYGO_APNS_TIME_SENSITIVE requires APNs signing configuration" >&2
+    exit 1
+  fi
+  /usr/libexec/PlistBuddy -c "Set :com.apple.developer.usernotifications.time-sensitive true" ios/Runner/Runner.entitlements 2>/dev/null || \
+    /usr/libexec/PlistBuddy -c "Add :com.apple.developer.usernotifications.time-sensitive bool true" ios/Runner/Runner.entitlements
+fi
+
+sh scripts/check_ios_swiftpm.sh compiled
 echo "Flutter iOS build artifacts generated."
 
 #############################################

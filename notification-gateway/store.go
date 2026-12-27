@@ -27,12 +27,13 @@ type device struct {
 	CreatedAt      time.Time
 }
 type subscription struct {
-	ID           string
-	DeviceID     string
-	Name         string
-	DeliveryHash string
-	CreatedAt    time.Time
-	LastEventAt  time.Time
+	ID             string
+	DeviceID       string
+	Name           string
+	DeliveryHash   string
+	CreatedAt      time.Time
+	LastEventAt    time.Time
+	CriticalEvents []string
 }
 type job struct {
 	ID             string
@@ -42,6 +43,8 @@ type job struct {
 	CreatedAt      time.Time
 	Due            time.Time
 	Attempts       int
+	Critical       bool
+	CriticalEvent  string
 }
 type state struct {
 	Devices       map[string]device

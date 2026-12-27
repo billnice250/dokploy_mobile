@@ -35,14 +35,15 @@ All bodies are application/json, maximum 32 KiB. No access tokens are returned a
 | POST /v1/devices/register | optional enrollment header | `{"pushToken":"FCM registration token","platform":"ios"}` → 201 `{"deviceId":"…","managementToken":"…"}` |
 | PATCH /v1/devices/{deviceId} | management bearer | `{"pushToken":"new FCM token"}` → 204 |
 | DELETE /v1/devices/{deviceId} | management bearer | revoke device and all subscriptions → 204 |
-| POST /v1/devices/{deviceId}/subscriptions | management bearer | `{"name":"your label"}` → 201 `{"subscriptionId":"…","deliveryToken":"…","webhookUrl":"…","pushUrl":"…"}` |
-| GET /v1/devices/{deviceId}/subscriptions/{subscriptionId} | management bearer | `{"status":"active","lastEventAt":"…"}` (timestamp omitted until accepted event) |
+| POST /v1/devices/{deviceId}/subscriptions | management bearer | `{"name":"your label","criticalEvents":[]}` (policy optional) → 201 `{"subscriptionId":"…","deliveryToken":"…","webhookUrl":"…","pushUrl":"…"}` |
+| GET /v1/devices/{deviceId}/subscriptions/{subscriptionId} | management bearer | `{"status":"active","lastEventAt":"…","criticalEvents":[]}` (timestamp omitted until accepted event) |
+| PATCH /v1/devices/{deviceId}/subscriptions/{subscriptionId} | management bearer | `{"criticalEvents":["deployment_failure"]}` → 200 current status and policy; use an empty array to disable |
 | POST /v1/devices/{deviceId}/subscriptions/{subscriptionId}/test | management bearer | queue local test → 202 |
 | DELETE /v1/devices/{deviceId}/subscriptions/{subscriptionId} | management bearer | revoke subscription → 204 |
 | POST /v1/hooks/dokploy/{subscriptionId} | delivery bearer | Dokploy JSON; normalized generic alert → 202 |
-| POST /v1/push/{subscriptionId} | delivery bearer | `{"title":"Deployment failed","body":"Open DployGo","eventId":"optional stable identifier","type":"build","status":"error"}` → 202 |
+| POST /v1/push/{subscriptionId} | delivery bearer | `{"title":"Deployment failed","body":"Open DployGo","eventId":"optional stable identifier","type":"build","status":"error","alertType":""}` → 202 |
 
-Configure the Dokploy Webhook notification provider with the generated webhookUrl, and the custom header `Authorization: Bearer <deliveryToken>`. The JSON adapter intentionally discards event logs, URLs and application names from delivered alert content. If a valid event includes timestamp/type/status/application name or an event identifier, these are hashed for retry deduplication (24 hours). Generic push is for private proxies that filter and provide a concise safe message. Never send secrets in title/body: operating systems may display notification content on a lock screen. FCM data contains only the scoped subscription ID, type/status, and optionally a hashed event ID. The app maps subscription ID to the local instance; there are no caller-controlled navigation URLs.
+Configure the Dokploy Webhook notification provider with the generated webhookUrl, and the custom header `Authorization: Bearer <deliveryToken>`. The JSON adapter intentionally discards event logs, URLs and application names from delivered alert content. If a valid event includes timestamp/type/status/application name or an event identifier, these are hashed for retry deduplication (24 hours). Generic push is for private proxies that filter and provide a concise safe message. Never send secrets in title/body: operating systems may display notification content on a lock screen. FCM data contains only the scoped subscription ID, type/status, alertType when present, critical flag, and optionally a hashed event ID. The app maps subscription ID to the local instance; there are no caller-controlled navigation URLs.
 
 Example custom proxy request (placeholder tokens only):
 
@@ -53,7 +54,21 @@ curl -X POST "$PUSH_URL" \
   -d '{"title":"Build failed","body":"Check local instance","type":"build","status":"error","eventId":"deployment-123:error"}'
 ```
 
-A 202 means durably queued, **not confirmed delivered**. A worker retries transient failures (up to five attempts, exponential delay; failed jobs expire after one hour). A definitive unregistered FCM device revokes its registration and queued messages; a rotated token is preserved. Duplicate queued events return 202 status duplicate. Revoke a subscription by deleting it and creating another; this is also credential rotation. In-flight FCM requests may still finish after revocation. Registration of a duplicate token rejects with 409; use the existing management token, or an admin must revoke the orphaned registration before re-enrollment.
+### High-priority notifications
+
+Every subscription defaults to ordinary notification delivery. To opt in for selected alert classes, set the exact policy keys in `criticalEvents` at subscription creation, or update with the management token:
+
+- `deployment_failure`: type=build, status=error or failed.
+- `database_backup_failure`: type=database-backup, status=error or failed.
+- `volume_backup_failure`: type=volume-backup, status=error or failed.
+- `dokploy_backup_failure`: type=dokploy-backup, status=error or failed.
+- `server_cpu_threshold` and `server_memory_threshold`: type=CPU or Memory, status=alert, alertType=server-threshold.
+
+For compatibility with Dokploy v0.32.0, native database/volume backup payloads actually use `type=error` or `success` and a matching status. The adapter distinguishes them with databaseType/databaseName versus volumeName/serviceType, rejecting mixed shapes for urgency. The generic push API accepts the normalized types above. Sender titles, bodies, priority and critical flags cannot grant urgency. Unknown and successful notifications stay ordinary. Existing subscriptions and queued jobs have ordinary defaults. A user can revoke their opt-in without revoking the delivery credential. Queued critical deliveries are checked against the current policy again and cannot be escalated retroactively. A per-device cap of ten admitted urgent events/hour downgrades additional events to ordinary, without dropping them. Due urgent work precedes ordinary work; scheduled retries honor their due times. Older than one hour work is dropped after outages.
+
+FCM sends a string `critical` flag in data. Urgent Android delivery uses high transport priority and channel `dploygo_critical`, which must be created with suitable importance in the app. iOS uses APNs **time-sensitive** interruption level and default sound, not true Apple Critical Alerts; it cannot bypass silent mode and respects user settings. OS settings and delivery throttling may affect presentation.
+
+A 202 means durably queued, **not confirmed delivered**. A worker retries transient failures (up to five attempts, exponential delay; queued jobs expire after one hour). A definitive unregistered FCM device revokes its registration and queued messages; a rotated token is preserved. Duplicate queued events return 202 status duplicate. Revoke a subscription by deleting it and creating another; this is also credential rotation. In-flight FCM requests may still finish after revocation. Registration of a duplicate token rejects with 409; use the existing management token, or an admin must revoke the orphaned registration before re-enrollment.
 
 ## Security and operations
 

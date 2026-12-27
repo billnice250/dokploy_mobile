@@ -38,6 +38,41 @@ class _PushSetupCardState extends ConsumerState<PushSetupCard> {
   bool _restart = false;
   bool _cleanup = false;
   bool _threshold = true;
+  Set<String> _criticalDraft = {};
+  Set<String> _criticalConfirmed = {};
+  bool _policyLoaded = false;
+  bool _manualEventsVerified = false;
+
+  Set<String> get _eligibleCriticalEvents => {
+    if (_failed) 'deployment_failure',
+    if (_database) 'database_backup_failure',
+    if (_volume) 'volume_backup_failure',
+    if (_backup) 'dokploy_backup_failure',
+    if (_threshold) ...{'server_cpu_threshold', 'server_memory_threshold'},
+  };
+
+  void _acceptPolicy(Map<String, dynamic> status) {
+    _status = status;
+    try {
+      final events = decodeCriticalEvents(status['criticalEvents']);
+      _criticalConfirmed = events;
+      _criticalDraft = Set<String>.of(events);
+      _policyLoaded = true;
+    } on PushSetupException {
+      _policyLoaded = false;
+      _criticalDraft = Set<String>.of(_criticalConfirmed);
+    }
+  }
+
+  void _changeEvents(VoidCallback action) => setState(() {
+    action();
+    _criticalDraft = _criticalDraft.intersection(_eligibleCriticalEvents);
+  });
+
+  bool get _policyChanged =>
+      _criticalConfirmed.length != _criticalDraft.length ||
+      !_criticalConfirmed.containsAll(_criticalDraft);
+
 
   @override
   void initState() {
@@ -72,7 +107,7 @@ class _PushSetupCardState extends ConsumerState<PushSetupCard> {
       if (device != null && sub != null) {
         try {
           final status = await gateway.status(device, sub);
-          if (_active(id)) setState(() => _status = status);
+          if (_active(id)) setState(() => _acceptPolicy(status));
         } catch (_) {
           if (_active(id)) setState(() => _notice = 'Gateway unreachable. Existing local polling still works.');
         }
@@ -127,7 +162,8 @@ class _PushSetupCardState extends ConsumerState<PushSetupCard> {
     var sub = _sub ?? await _store.subscription(gateway, id);
     if (sub == null) {
       // No server URLs, user names or Dokploy API keys are sent to the gateway.
-      sub = await gateway.create(device, 'Dokploy alerts');
+      sub = await gateway.create(device, 'Dokploy alerts',
+          criticalEvents: _criticalDraft.intersection(_eligibleCriticalEvents));
       try {
         await _store.saveSubscription(gateway, id, sub);
       } catch (_) {
@@ -139,11 +175,19 @@ class _PushSetupCardState extends ConsumerState<PushSetupCard> {
     gateway.validateSubscription(sub);
     final endpoint = override ?? sub.webhookUrl;
     final name = 'DployGo ${sub.id}';
-    final staged = sub.configured(endpoint, name, installed: false);
+    final staged = sub.configured(endpoint, name, installed: false,
+      eligibleCriticalEvents: _eligibleCriticalEvents);
     await _store.saveSubscription(gateway, id, staged);
     if (!_active(id)) return;
     setState(() { _gateway = gateway; _device = device; _sub = staged; });
     unawaited(PushNotifications.instance.restore());
+    try {
+      final status = await gateway.status(device, sub);
+      if (_active(id)) setState(() => _acceptPolicy(status));
+    } catch (_) {
+      // The subscription exists, but do not claim a policy until read back.
+    }
+    if (!_active(id)) return;
     if (repository is! RealDokployRepository || sub.installed) return;
     try {
       // A test is not a mutation. Create only once and never retry automatically.
@@ -156,7 +200,7 @@ class _PushSetupCardState extends ConsumerState<PushSetupCard> {
         'dokployRestart': _restart, 'dockerCleanup': _cleanup, 'serverThreshold': _threshold,
         if (_specificProjects && _projectIds.isNotEmpty) 'projectIds': _projectIds.toList(),
       });
-      final installed = sub.configured(endpoint, name);
+      final installed = staged.configured(endpoint, name);
       await _store.saveSubscription(gateway, id, installed);
       if (_active(id)) setState(() { _sub = installed; _notice = 'Webhook created. Check your phone for the test notification.'; });
     } catch (_) {
@@ -180,7 +224,9 @@ class _PushSetupCardState extends ConsumerState<PushSetupCard> {
     }
     await _store.forgetSubscription(gateway, id);
     if (_active(id)) setState(() {
-      _sub = null; _status = null;
+      _sub = null; _status = null; _policyLoaded = false;
+      _criticalDraft = {}; _criticalConfirmed = {};
+      _manualEventsVerified = false;
       _notice = 'Delivery revoked. Remove the DployGo webhook in Dokploy to stop unneeded requests.';
     });
   }
@@ -211,7 +257,9 @@ class _PushSetupCardState extends ConsumerState<PushSetupCard> {
     await _store.forgetDevice(gateway);
     await PushNotifications.instance.disable();
     if (_active(id)) setState(() {
-      _device = null; _sub = null; _status = null;
+      _device = null; _sub = null; _status = null; _policyLoaded = false;
+      _criticalDraft = {}; _criticalConfirmed = {};
+      _manualEventsVerified = false;
       _notice = 'Push device reset. Remove previous Dokploy webhooks and enable push again for each instance.';
     });
   }
@@ -223,6 +271,69 @@ class _PushSetupCardState extends ConsumerState<PushSetupCard> {
 
   Widget _switch(String title, bool value, ValueChanged<bool> changed) =>
       SwitchListTile.adaptive(title: Text(title), value: value, onChanged: _busy || _sub != null ? null : changed);
+
+  Widget _criticalPolicy(GatewaySubscription? sub) {
+    final eligible = sub == null ? _eligibleCriticalEvents : sub.eligibleCriticalEvents;
+    final canEdit = !_busy && (sub == null || _policyLoaded);
+    final manualConfirmation = sub != null &&
+        (!sub.installed || eligible == null);
+    final device = _device;
+    final gateway = _gateway;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const SizedBox(height: 12),
+      Text('Critical alerts', style: Theme.of(context).textTheme.titleSmall),
+      const Text('Optional high-priority alerts. Android uses a separate high-importance notification channel; Do Not Disturb stays under system control. iOS requests Time Sensitive delivery when supported, never Apple Critical Alerts. Polling remains normal priority.'),
+      if (sub != null && !_policyLoaded)
+        const Text('Policy not confirmed. Refresh gateway status to edit.'),
+      if (manualConfirmation)
+        CheckboxListTile(
+          title: const Text('I enabled the selected event types in Dokploy'),
+          subtitle: const Text('If a Dokploy event is disabled, the gateway cannot generate an alert.'),
+          value: _manualEventsVerified,
+          onChanged: canEdit ? (v) => setState(() => _manualEventsVerified = v == true) : null,
+        ),
+      for (final entry in criticalPushEvents.entries)
+        CheckboxListTile(
+          title: Text(entry.value),
+          value: _criticalDraft.contains(entry.key),
+          onChanged: canEdit && ((eligible?.contains(entry.key) ?? true) ||
+              _criticalDraft.contains(entry.key)) &&
+              (!manualConfirmation || _manualEventsVerified)
+              ? (v) => setState(() {
+                  if (v == true) {
+                    _criticalDraft.add(entry.key);
+                  } else {
+                    _criticalDraft.remove(entry.key);
+                  }
+                })
+              : null,
+        ),
+      if (sub != null)
+        FilledButton.tonal(
+          onPressed: !canEdit || !_policyChanged || device == null || gateway == null ||
+              (manualConfirmation && !_manualEventsVerified)
+              ? null : () => _run((id) async {
+                  final requested = Set<String>.of(_criticalDraft);
+                  try {
+                    final status = await gateway.updateCriticalEvents(device, sub, requested);
+                    if (_active(id)) setState(() {
+                      _acceptPolicy(status);
+                      _notice = 'Critical alert policy saved.';
+                    });
+                  } catch (_) {
+                    if (_active(id)) setState(() {
+                      _criticalDraft = Set<String>.of(_criticalConfirmed);
+                      _policyLoaded = false;
+                      _notice = 'Could not confirm changes. Last confirmed policy is shown; refresh status before retrying.';
+                    });
+                  }
+                }),
+          child: const Text('Save critical alerts'),
+        ),
+      if (sub == null)
+        const Text('All critical categories start disabled. Only enabled Dokploy event types may be selected.'),
+    ]);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -247,14 +358,15 @@ class _PushSetupCardState extends ConsumerState<PushSetupCard> {
         if (!configured) const Text('Push is not configured in this build. Local alerts remain available.'),
         if (widget.instance.demo) const Text('Connect a real instance to register push.'),
         if (sub == null && configured && !widget.instance.demo) ...[
-          _switch('Build failed', _failed, (v) => setState(() => _failed = v)),
-          _switch('App deployed', _deployed, (v) => setState(() => _deployed = v)),
-          _switch('Database backup', _database, (v) => setState(() => _database = v)),
-          _switch('Dokploy backup', _backup, (v) => setState(() => _backup = v)),
-          _switch('Volume backup', _volume, (v) => setState(() => _volume = v)),
-          _switch('Dokploy restarted', _restart, (v) => setState(() => _restart = v)),
-          _switch('Docker cleanup', _cleanup, (v) => setState(() => _cleanup = v)),
-          _switch('Server thresholds', _threshold, (v) => setState(() => _threshold = v)),
+          _switch('Build failed', _failed, (v) => _changeEvents(() => _failed = v)),
+          _switch('App deployed', _deployed, (v) => _changeEvents(() => _deployed = v)),
+          _switch('Database backup', _database, (v) => _changeEvents(() => _database = v)),
+          _switch('Dokploy backup', _backup, (v) => _changeEvents(() => _backup = v)),
+          _switch('Volume backup', _volume, (v) => _changeEvents(() => _volume = v)),
+          _switch('Dokploy restarted', _restart, (v) => _changeEvents(() => _restart = v)),
+          _switch('Docker cleanup', _cleanup, (v) => _changeEvents(() => _cleanup = v)),
+          _switch('Server thresholds', _threshold, (v) => _changeEvents(() => _threshold = v)),
+          _criticalPolicy(null),
           SwitchListTile.adaptive(title: const Text('Limit to specific projects'),
             subtitle: const Text('Dokploy 0.32+: infrastructure-wide events remain global.'),
             value: _specificProjects, onChanged: _busy ? null : (v) => setState(() => _specificProjects = v)),
@@ -284,6 +396,7 @@ class _PushSetupCardState extends ConsumerState<PushSetupCard> {
           Text(sub.installed ? 'Webhook configured' : 'Paired • manual setup may be needed'),
           if (_status?['status'] is String) Text('Gateway: ${_status!['status']}'),
           if (_status?['lastEventAt'] is String) Text('Last received: ${_status!['lastEventAt']}'),
+          _criticalPolicy(sub),
           const Text('For manual setup, create a Webhook notification in Dokploy, choose events, then use the receiver URL and Authorization header below. This is a scoped delivery credential, not your device management token.'),
           OutlinedButton(onPressed: _busy ? null : () => _copy(sub.destination ?? sub.webhookUrl), child: const Text('Copy webhook URL')),
           OutlinedButton(onPressed: _busy ? null : () => _copy('Bearer ${sub.deliveryToken}'), child: const Text('Copy Authorization header value')),
@@ -294,7 +407,7 @@ class _PushSetupCardState extends ConsumerState<PushSetupCard> {
           }), child: const Text('Send gateway test')),
           OutlinedButton(onPressed: _busy || device == null || gateway == null ? null : () => _run((id) async {
             final status = await gateway.status(device, sub);
-            if (_active(id)) setState(() => _status = status);
+            if (_active(id)) setState(() => _acceptPolicy(status));
           }), child: const Text('Refresh status')),
           TextButton(onPressed: _busy ? null : () async {
             final yes = await showDialog<bool>(context: context, builder: (context) => AlertDialog(

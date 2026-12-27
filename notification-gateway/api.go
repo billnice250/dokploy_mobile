@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -81,6 +82,7 @@ func (g *gateway) routes() *http.ServeMux {
 	m.HandleFunc("DELETE /v1/devices/{deviceId}", g.api(g.deleteDevice))
 	m.HandleFunc("POST /v1/devices/{deviceId}/subscriptions", g.api(g.subscribe))
 	m.HandleFunc("GET /v1/devices/{deviceId}/subscriptions/{subscriptionId}", g.api(g.status))
+	m.HandleFunc("PATCH /v1/devices/{deviceId}/subscriptions/{subscriptionId}", g.api(g.updateSubscription))
 	m.HandleFunc("DELETE /v1/devices/{deviceId}/subscriptions/{subscriptionId}", g.api(g.deleteSub))
 	m.HandleFunc("POST /v1/devices/{deviceId}/subscriptions/{subscriptionId}/test", g.api(g.test))
 	m.HandleFunc("POST /v1/hooks/dokploy/{subscriptionId}", g.api(g.hook))
@@ -298,9 +300,15 @@ func (g *gateway) deleteDevice(w http.ResponseWriter, r *http.Request) {
 }
 func (g *gateway) subscribe(w http.ResponseWriter, r *http.Request) {
 	var p struct {
-		Name string `json:"name"`
+		Name           string   `json:"name"`
+		CriticalEvents []string `json:"criticalEvents"`
 	}
 	if !decode(w, r, &p) {
+		return
+	}
+	events, valid := normalizeCriticalEvents(p.CriticalEvents)
+	if !valid {
+		problem(w, 400, "invalid_critical_events")
 		return
 	}
 	name := clean(p.Name, 80)
@@ -332,7 +340,7 @@ func (g *gateway) subscribe(w http.ResponseWriter, r *http.Request) {
 		if count >= 20 || len(s.Subscriptions) >= g.cfg.maxDevices*10 {
 			return errLimit
 		}
-		s.Subscriptions[id] = subscription{ID: id, DeviceID: deviceID, Name: name, DeliveryHash: tokenHash(token), CreatedAt: time.Now().UTC()}
+		s.Subscriptions[id] = subscription{ID: id, DeviceID: deviceID, Name: name, DeliveryHash: tokenHash(token), CreatedAt: time.Now().UTC(), CriticalEvents: events}
 		return nil
 	})
 	if e != nil {
@@ -354,11 +362,51 @@ func (g *gateway) status(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sub := g.s.data.Subscriptions[id]
-	out := map[string]any{"status": "active"}
+	jsonOut(w, 200, subscriptionStatus(sub))
+}
+func subscriptionStatus(sub subscription) map[string]any {
+	events, _ := normalizeCriticalEvents(sub.CriticalEvents)
+	if events == nil {
+		events = []string{}
+	}
+	out := map[string]any{"status": "active", "criticalEvents": events}
 	if !sub.LastEventAt.IsZero() {
 		out["lastEventAt"] = sub.LastEventAt
 	}
-	jsonOut(w, 200, out)
+	return out
+}
+func (g *gateway) updateSubscription(w http.ResponseWriter, r *http.Request) {
+	var p struct {
+		CriticalEvents *[]string `json:"criticalEvents"`
+	}
+	if !decode(w, r, &p) {
+		return
+	}
+	if p.CriticalEvents == nil {
+		problem(w, 400, "invalid_critical_events")
+		return
+	}
+	events, valid := normalizeCriticalEvents(*p.CriticalEvents)
+	if !valid {
+		problem(w, 400, "invalid_critical_events")
+		return
+	}
+	id := r.PathValue("subscriptionId")
+	var updated subscription
+	e := g.s.change(func(s *state) error {
+		if !managedSub(s, r.PathValue("deviceId"), id, bearer(r)) {
+			return errNotFound
+		}
+		updated = s.Subscriptions[id]
+		updated.CriticalEvents = events
+		s.Subscriptions[id] = updated
+		return nil
+	})
+	if e != nil {
+		g.storeError(w, e)
+		return
+	}
+	jsonOut(w, 200, subscriptionStatus(updated))
 }
 func (g *gateway) deleteSub(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("subscriptionId")
@@ -401,6 +449,12 @@ func (g *gateway) hook(w http.ResponseWriter, r *http.Request) {
 		Title           string `json:"title"`
 		Type            string `json:"type"`
 		Status          string `json:"status"`
+		AlertType       string `json:"alertType"`
+		DatabaseType    string `json:"databaseType"`
+		DatabaseName    string `json:"databaseName"`
+		VolumeName      string `json:"volumeName"`
+		ServiceType     string `json:"serviceType"`
+		ServerName      string `json:"serverName"`
 		Timestamp       string `json:"timestamp"`
 		EventID         string `json:"eventId"`
 		ApplicationName string `json:"applicationName"`
@@ -416,11 +470,22 @@ func (g *gateway) hook(w http.ResponseWriter, r *http.Request) {
 	body := "Open DployGo to view details."
 	typ := strings.ToLower(p.Type)
 	status := strings.ToLower(p.Status)
-	switch status {
-	case "success", "error", "failed", "pending", "running":
-	default:
-		status = ""
+	alertType := strings.ToLower(p.AlertType)
+	// Dokploy 0.32 uses type=error/success for both DB and volume backups;
+	// identify by structural fields from the actual custom webhook adapters.
+	// Reject ambiguous combinations as ordinary notifications.
+	if (typ == "error" || typ == "success") && typ == status {
+		db := p.DatabaseType != "" && p.DatabaseName != ""
+		volume := p.VolumeName != "" && p.ServiceType != ""
+		if db && !volume && p.VolumeName == "" && p.ServiceType == "" {
+			typ = "database-backup"
+		} else if volume && !db && p.DatabaseType == "" && p.DatabaseName == "" {
+			typ = "volume-backup"
+		}
 	}
+	event := notification{Type: typ, Status: status, AlertType: alertType}
+	normalizeEvent(&event)
+	typ, status, alertType = event.Type, event.Status, event.AlertType
 	switch typ {
 	case "build":
 		if status == "error" || status == "failed" {
@@ -431,25 +496,50 @@ func (g *gateway) hook(w http.ResponseWriter, r *http.Request) {
 			title = "Deployment update"
 		}
 	case "database-backup", "dokploy-backup", "volume-backup", "backup":
-		title = "Backup update"
+		switch typ {
+		case "database-backup":
+			title = "Database backup"
+		case "dokploy-backup":
+			title = "Dokploy backup"
+		case "volume-backup":
+			title = "Volume backup"
+		default:
+			title = "Backup"
+		}
+		switch status {
+		case "success":
+			title += " completed"
+		case "failed", "error":
+			title += " failed"
+		default:
+			title += " update"
+		}
 	case "docker-cleanup":
 		title = "Docker cleanup"
 	case "server-threshold":
 		title = "Server threshold"
+	case "cpu", "memory":
+		if alertType == "server-threshold" && status == "alert" {
+			if typ == "cpu" {
+				title = "Server CPU threshold reached"
+			} else {
+				title = "Server memory threshold reached"
+			}
+		}
 	case "dokploy-restart":
 		title = "Dokploy restart"
 	default:
 		typ = "other"
 	}
-	if strings.Contains(strings.ToLower(p.Title), "test") {
+	if p.Type == "" && p.Status == "" && strings.Contains(strings.ToLower(p.Title), "test") {
 		title = "Dokploy test notification"
 	}
 	eventID := p.EventID
 	// Deduplicate retries without storing app names/timestamps or raw event data.
 	if eventID == "" && p.Timestamp != "" {
-		eventID = tokenHash(p.Timestamp + "\x00" + p.Type + "\x00" + p.Status + "\x00" + p.ApplicationName)
+		eventID = tokenHash(p.Timestamp + "\x00" + p.Type + "\x00" + p.Status + "\x00" + p.ApplicationName + "\x00" + p.DatabaseName + "\x00" + p.VolumeName + "\x00" + p.AlertType + "\x00" + p.ServerName)
 	}
-	g.queue(w, r, notification{Title: title, Body: body, Type: typ, Status: status, EventID: eventID}, false)
+	g.queue(w, r, notification{Title: title, Body: body, Type: typ, Status: status, AlertType: alertType, EventID: eventID}, false)
 }
 func (g *gateway) test(w http.ResponseWriter, r *http.Request) {
 	g.queue(w, r, notification{Title: "DployGo test notification", Body: "Your push notification gateway is working.", Type: "test"}, true)
@@ -459,8 +549,9 @@ func (g *gateway) queue(w http.ResponseWriter, r *http.Request, n notification, 
 	n.SubscriptionID = id
 	n.Title = clean(n.Title, 100)
 	n.Body = clean(n.Body, 240)
-	n.Type = clean(n.Type, 48)
-	n.Status = clean(n.Status, 32)
+	normalizeEvent(&n)
+	// Never accept sender-provided urgency, even in generic push payloads.
+	n.Critical = false
 	n.EventID = clean(n.EventID, 128)
 	if n.Title == "" || n.Body == "" {
 		problem(w, 400, "invalid_notification")
@@ -471,12 +562,6 @@ func (g *gateway) queue(w http.ResponseWriter, r *http.Request, n notification, 
 		n.EventID = tokenHash(n.EventID)
 	}
 	jID, e := randomToken(18)
-	if e != nil {
-		problem(w, 503, "unavailable")
-		return
-	}
-	b, _ := json.Marshal(n)
-	payload, e := g.s.encrypt(string(b), jID)
 	if e != nil {
 		problem(w, 503, "unavailable")
 		return
@@ -512,7 +597,23 @@ func (g *gateway) queue(w http.ResponseWriter, r *http.Request, n notification, 
 		if len(s.Jobs) >= 10000 {
 			return errLimit
 		}
-		s.Jobs[jID] = job{ID: jID, DeviceID: sub.DeviceID, SubscriptionID: id, Payload: payload, CreatedAt: now, Due: now}
+		event := criticalEvent(n.Type, n.Status, n.AlertType)
+		if event != "" && slices.Contains(sub.CriticalEvents, event) && g.limit.allow("critical-device:"+sub.DeviceID, 10, time.Hour) {
+			n.Critical = true
+		}
+		b, err := json.Marshal(n)
+		if err != nil {
+			return err
+		}
+		payload, err := g.s.encrypt(string(b), jID)
+		if err != nil {
+			return err
+		}
+		admittedEvent := ""
+		if n.Critical {
+			admittedEvent = event
+		}
+		s.Jobs[jID] = job{ID: jID, DeviceID: sub.DeviceID, SubscriptionID: id, Payload: payload, CreatedAt: now, Due: now, Critical: n.Critical, CriticalEvent: admittedEvent}
 		sub.LastEventAt = now
 		s.Subscriptions[id] = sub
 		return nil
@@ -548,14 +649,35 @@ func (g *gateway) deliverOne(ctx context.Context) {
 	g.s.mu.Lock()
 	var selected job
 	var d device
+	now := time.Now()
+	selectedPriority := false
 	for _, j := range g.s.data.Jobs {
-		if !time.Now().Before(j.Due) && (selected.ID == "" || j.Due.Before(selected.Due)) {
+		if now.Before(j.Due) {
+			continue
+		}
+		sub := g.s.data.Subscriptions[j.SubscriptionID]
+		priority := j.Critical && now.Sub(j.CreatedAt) < time.Hour && slices.Contains(sub.CriticalEvents, j.CriticalEvent)
+		if selected.ID == "" || (priority && !selectedPriority) || (priority == selectedPriority && j.Due.Before(selected.Due)) {
 			selected = j
+			selectedPriority = priority
 			d = g.s.data.Devices[j.DeviceID]
 		}
 	}
 	g.s.mu.Unlock()
 	if selected.ID == "" {
+		return
+	}
+	// After a long outage, discard expired work instead of alerting users about stale incidents.
+	if time.Since(selected.CreatedAt) >= time.Hour {
+		if err := g.s.change(func(s *state) error {
+			if _, ok := s.Jobs[selected.ID]; ok {
+				delete(s.Jobs, selected.ID)
+				s.Failed++
+			}
+			return nil
+		}); err != nil {
+			g.storageFailed.Store(true)
+		}
 		return
 	}
 	target, e := g.s.decrypt(d.Target, d.ID)
@@ -570,6 +692,16 @@ func (g *gateway) deliverOne(ctx context.Context) {
 		}
 	}
 	if e == nil {
+		// A queued event cannot gain urgency after enqueue; revoking the policy
+		// immediately downgrades pending or retrying events.
+		g.s.mu.Lock()
+		sub, subOK := g.s.data.Subscriptions[selected.SubscriptionID]
+		_, jobOK := g.s.data.Jobs[selected.ID]
+		n.Critical = n.Critical && subOK && time.Since(selected.CreatedAt) < time.Hour && slices.Contains(sub.CriticalEvents, criticalEvent(n.Type, n.Status, n.AlertType))
+		g.s.mu.Unlock()
+		if !subOK || !jobOK {
+			return
+		}
 		call, cancel := context.WithTimeout(ctx, 15*time.Second)
 		e = g.fcm.send(call, target, n)
 		cancel()

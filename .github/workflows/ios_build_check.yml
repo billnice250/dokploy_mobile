@@ -11,6 +11,7 @@ on:
       - 'pubspec.*'
       - 'assets/**'
       - 'scripts/flutter_build_with_push.sh'
+      - 'scripts/check_ios_swiftpm.sh'
   workflow_dispatch:
 
 permissions:
@@ -50,12 +51,38 @@ jobs:
           flutter-version: '3.44.1'
           cache: true
       - name: Install dependencies
-        run: flutter pub get
-      - name: Compile iOS release without Firebase configuration or signing
+        run: |
+          xcodebuild -version
+          flutter config --enable-swift-package-manager
+          flutter pub get
+      - name: Disallow CocoaPods fallback
+        run: |
+          mkdir -p "$RUNNER_TEMP/no-cocoapods"
+          printf '#!/bin/sh\necho "CocoaPods is disabled for this build" >&2\nexit 1\n' > "$RUNNER_TEMP/no-cocoapods/pod"
+          chmod +x "$RUNNER_TEMP/no-cocoapods/pod"
+          echo "$RUNNER_TEMP/no-cocoapods" >> "$GITHUB_PATH"
+          sh scripts/check_ios_swiftpm.sh source
+      - name: Compile iOS release with SwiftPM only (no signing or Firebase config)
         run: sh scripts/flutter_build_with_push.sh build ios --release --no-codesign
-      - name: Export resolved CocoaPods lockfile for review
+      - name: Verify native dependency manager
+        run: sh scripts/check_ios_swiftpm.sh compiled
+      - name: Collect resolved Swift packages for review
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/swiftpm-lockfiles"
+          mkdir -p "$out"
+          for lock in ios/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved \
+            ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved; do
+            if [[ -f "$lock" ]]; then
+              mkdir -p "$out/$(dirname "$lock")"
+              cp "$lock" "$out/$lock"
+            fi
+          done
+          test -n "$(find "$out" -type f -name Package.resolved -print -quit)"
+      - name: Export resolved Swift packages for review
         uses: actions/upload-artifact@v4
         with:
-          name: ios-resolved-lockfile
-          path: ios/Podfile.lock
+          name: ios-resolved-swiftpm-lockfile
+          path: ${{ runner.temp }}/swiftpm-lockfiles/
           if-no-files-found: error

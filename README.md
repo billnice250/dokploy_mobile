@@ -27,7 +27,7 @@ feature or relying on it in production.
 - Server health diagnostics and monitoring configuration
 - Searchable server container inventory with start, stop, and restart controls
 - Interactive server SSH and container shells with mobile terminal keys
-- Local deployment notifications and deep links; optional reliable push (requires gateway and Firebase setup)
+- Local deployment notifications and deep links; optional reliable push with per-instance critical alert rules (requires gateway and Firebase setup)
 - Secure credential storage through Keychain and Android secure storage
 - Mobile, tablet, dark-theme, and demo-mode support
 
@@ -52,7 +52,7 @@ Install the tools needed for the platform you want to develop on:
 - Git
 - [FVM](https://fvm.app/) for the repository-pinned Flutter SDK
 - Android Studio or the Android command-line tools, Android SDK 36, and JDK 17
-- macOS, Xcode, and CocoaPods for iOS development
+- macOS and Xcode 26.2 or newer for iOS development (Swift Package Manager; no CocoaPods)
 
 The repository pins Flutter `3.44.1` in `.fvmrc`. Always invoke Flutter and
 Dart through `fvm`; plain `flutter` or `dart` may use a different SDK.
@@ -88,9 +88,9 @@ fvm flutter run -d <device-id>
   compile SDK 36, and Java 17.
 - The iOS Runner target uses bundle ID `it.billnice.apps.dokploy` and targets
   iOS 15.6 or newer.
-- iOS dependencies currently use CocoaPods because
-  `flutter_secure_storage` does not yet support the project’s Swift Package
-  Manager-only path.
+- iOS dependencies use Flutter’s Swift Package Manager integration.
+  CI disallows CocoaPods fallback. Open `ios/Runner.xcworkspace` in Xcode
+  after `fvm flutter pub get` and a successful Flutter build.
 - An iOS simulator cannot exercise every Keychain, Face ID, certificate, or
   notification behavior. Verify security-sensitive changes on a real device.
 

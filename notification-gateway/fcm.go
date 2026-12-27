@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"strconv"
 	"time"
 
 	"golang.org/x/oauth2"
@@ -21,6 +22,8 @@ type notification struct {
 	SubscriptionID string `json:"subscriptionId,omitempty"`
 	Type           string `json:"type,omitempty"`
 	Status         string `json:"status,omitempty"`
+	AlertType      string `json:"alertType,omitempty"`
+	Critical       bool   `json:"critical"`
 }
 type sender interface {
 	send(context.Context, string, notification) error
@@ -56,14 +59,24 @@ func newFCM(ctx context.Context, project, path string) (sender, error) {
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &fcm{c, project}, nil
 }
-func (f *fcm) send(ctx context.Context, target string, n notification) error {
+func fcmMessage(target string, n notification) map[string]any {
 	// Include only validated non-routing fields; do not forward arbitrary URLs.
-	data := map[string]string{"type": n.Type, "status": n.Status, "subscriptionId": n.SubscriptionID}
+	data := map[string]string{"type": n.Type, "status": n.Status, "subscriptionId": n.SubscriptionID, "critical": strconv.FormatBool(n.Critical)}
+	if n.AlertType != "" {
+		data["alertType"] = n.AlertType
+	}
 	if n.EventID != "" {
 		data["eventId"] = n.EventID
 	}
-	msg := map[string]any{"message": map[string]any{"token": target, "notification": map[string]string{"title": n.Title, "body": n.Body}, "data": data}}
-	b, _ := json.Marshal(msg)
+	msg := map[string]any{"token": target, "notification": map[string]string{"title": n.Title, "body": n.Body}, "data": data}
+	if n.Critical {
+		msg["android"] = map[string]any{"priority": "HIGH", "notification": map[string]string{"channel_id": "dploygo_critical", "sound": "default"}}
+		msg["apns"] = map[string]any{"headers": map[string]string{"apns-priority": "10", "apns-push-type": "alert"}, "payload": map[string]any{"aps": map[string]string{"interruption-level": "time-sensitive", "sound": "default"}}}
+	}
+	return map[string]any{"message": msg}
+}
+func (f *fcm) send(ctx context.Context, target string, n notification) error {
+	b, _ := json.Marshal(fcmMessage(target, n))
 	req, err := http.NewRequestWithContext(ctx, "POST", "https://fcm.googleapis.com/v1/projects/"+f.project+"/messages:send", bytes.NewReader(b))
 	if err != nil {
 		return err

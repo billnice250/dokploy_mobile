@@ -9,6 +9,30 @@ const defaultGatewayUrl = String.fromEnvironment(
   defaultValue: 'https://notify-dploygo.billnice.it',
 );
 
+const criticalPushEvents = <String, String>{
+  'deployment_failure': 'Deployment failed',
+  'database_backup_failure': 'Database backup failed',
+  'volume_backup_failure': 'Volume backup failed',
+  'dokploy_backup_failure': 'Dokploy backup failed',
+  'server_cpu_threshold': 'Server CPU threshold',
+  'server_memory_threshold': 'Server memory threshold',
+};
+
+List<String> encodeCriticalEvents(Set<String> events) {
+  if (!events.every(criticalPushEvents.containsKey)) {
+    throw const PushSetupException('Unsupported critical event.');
+  }
+  return events.toList()..sort();
+}
+
+Set<String> decodeCriticalEvents(Object? raw) {
+  if (raw is! List || raw.any((value) =>
+      value is! String || !criticalPushEvents.containsKey(value))) {
+    throw const PushSetupException('The gateway did not confirm the critical alert policy.');
+  }
+  return raw.cast<String>().toSet();
+}
+
 Uri securePushUrl(String value) {
   final uri = Uri.tryParse(value.trim());
   if (uri == null || uri.scheme != 'https' || uri.host.isEmpty ||
@@ -52,6 +76,7 @@ class GatewaySubscription {
     this.installed = false,
     this.destination,
     this.channelName,
+    this.eligibleCriticalEvents,
   });
   final String id;
   final String deliveryToken;
@@ -60,6 +85,7 @@ class GatewaySubscription {
   final bool installed;
   final String? destination;
   final String? channelName;
+  final Set<String>? eligibleCriticalEvents;
   factory GatewaySubscription.fromJson(Map<String, dynamic> json) =>
       GatewaySubscription(
         id: _required(json, 'subscriptionId'),
@@ -69,6 +95,8 @@ class GatewaySubscription {
         installed: json['installed'] == true,
         destination: json['destination'] as String?,
         channelName: json['channelName'] as String?,
+        eligibleCriticalEvents: json['eligibleCriticalEvents'] == null
+            ? null : decodeCriticalEvents(json['eligibleCriticalEvents']),
       );
   Map<String, dynamic> toJson() => {
     'subscriptionId': id,
@@ -78,10 +106,13 @@ class GatewaySubscription {
     'installed': installed,
     'destination': destination,
     'channelName': channelName,
+    if (eligibleCriticalEvents != null)
+      'eligibleCriticalEvents': encodeCriticalEvents(eligibleCriticalEvents!),
   };
-  GatewaySubscription configured(String endpoint, String name, {bool installed = true}) => GatewaySubscription(
+  GatewaySubscription configured(String endpoint, String name, {bool installed = true, Set<String>? eligibleCriticalEvents}) => GatewaySubscription(
     id: id, deliveryToken: deliveryToken, webhookUrl: webhookUrl, pushUrl: pushUrl,
     installed: installed, destination: endpoint, channelName: name,
+    eligibleCriticalEvents: eligibleCriticalEvents ?? this.eligibleCriticalEvents,
   );
 }
 
@@ -143,14 +174,27 @@ class PushGateway {
     }
   }
 
-  Future<GatewaySubscription> create(GatewayDevice device, String name) async {
+  Future<GatewaySubscription> create(GatewayDevice device, String name,
+      {Set<String> criticalEvents = const {}}) async {
     final sub = GatewaySubscription.fromJson(await _request('POST', '${_device(device)}/subscriptions',
-      device: device, body: {'name': name}));
+      device: device, body: {'name': name,
+          if (criticalEvents.isNotEmpty) 'criticalEvents': encodeCriticalEvents(criticalEvents)}));
     validateSubscription(sub);
     return sub;
   }
   Future<Map<String, dynamic>> status(GatewayDevice device, GatewaySubscription sub) =>
       _request('GET', _subscription(device, sub), device: device);
+  Future<Map<String, dynamic>> updateCriticalEvents(
+      GatewayDevice device, GatewaySubscription sub, Set<String> events) async {
+    final result = await _request('PATCH', _subscription(device, sub),
+        device: device, body: {'criticalEvents': encodeCriticalEvents(events)});
+    final confirmed = decodeCriticalEvents(result['criticalEvents']);
+    if (confirmed.length != events.length || !confirmed.containsAll(events)) {
+      throw const PushSetupException('The gateway did not confirm the requested critical alert policy.');
+    }
+    return result;
+  }
+
   Future<void> test(GatewayDevice device, GatewaySubscription sub) async {
     await _request('POST', '${_subscription(device, sub)}/test', device: device, body: {});
   }

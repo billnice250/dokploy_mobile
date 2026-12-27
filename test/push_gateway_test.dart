@@ -16,10 +16,12 @@ class _Adapter implements HttpClientAdapter {
   String response;
   int status;
   RequestOptions? request;
+  int count = 0;
   @override
   Future<ResponseBody> fetch(RequestOptions options, Stream<Uint8List>? stream,
       Future<void>? cancelFuture) async {
     request = options;
+    count++;
     return ResponseBody.fromString(response, status, headers: {
       Headers.contentTypeHeader: [Headers.jsonContentType],
     });
@@ -56,6 +58,40 @@ void main() {
     fake.response = '{"status":"active"}';
     await gateway.status(device, subscription);
     expect(fake.request!.uri.path, '/notify/v1/devices/device/subscriptions/sub');
+  });
+
+  test('critical policy is opt-in and accepts only known categories', () {
+    expect(encodeCriticalEvents({}), isEmpty);
+    expect(decodeCriticalEvents([]), isEmpty);
+    expect(encodeCriticalEvents({'server_memory_threshold', 'deployment_failure'}),
+        ['deployment_failure', 'server_memory_threshold']);
+    expect(() => encodeCriticalEvents({'critical'}), throwsA(isA<PushSetupException>()));
+    expect(() => decodeCriticalEvents(['deployment_success']), throwsA(isA<PushSetupException>()));
+  });
+
+  test('critical policy update uses management authorization and confirms result', () async {
+    final fake = _Adapter('{"criticalEvents":["deployment_failure"],"status":"active"}');
+    final gateway = PushGateway(base: 'https://gateway.example', adapter: fake);
+    const device = GatewayDevice('id', 'management');
+    const sub = GatewaySubscription(
+      id: 'sub', deliveryToken: 'delivery',
+      webhookUrl: 'https://gateway.example/v1/hooks/dokploy/sub',
+      pushUrl: 'https://gateway.example/v1/push/sub',
+    );
+    final response = await gateway.updateCriticalEvents(device, sub, {'deployment_failure'});
+    expect(fake.request!.method, 'PATCH');
+    expect(fake.request!.uri.path, '/v1/devices/id/subscriptions/sub');
+    expect(fake.request!.headers['Authorization'], 'Bearer management');
+    expect(fake.request!.data, {'criticalEvents': ['deployment_failure']});
+    expect(decodeCriticalEvents(response['criticalEvents']), {'deployment_failure'});
+    fake.response = '{"criticalEvents":[]}';
+    await expectLater(gateway.updateCriticalEvents(device, sub, {'deployment_failure'}),
+        throwsA(isA<PushSetupException>()));
+    fake.status = 503;
+    final previous = fake.count;
+    await expectLater(gateway.updateCriticalEvents(device, sub, {'deployment_failure'}),
+        throwsA(isA<PushSetupException>()));
+    expect(fake.count, previous + 1, reason: 'No fallback or blind retry on failed mutation');
   });
 
   test('unexpected endpoint or unsafe base is rejected', () async {
