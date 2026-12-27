@@ -32,7 +32,7 @@ class NotificationSettingsScreen extends ConsumerWidget {
               child: Column(
                 children: [
                   SwitchListTile.adaptive(
-                    title: const Text('Deployment notifications'),
+                    title: const Text('Local deployment alerts'),
                     subtitle: Text(instance.demo
                         ? 'Connect a real instance to enable alerts.'
                         : 'Monitor ${instance.name} for status changes.'),
@@ -60,7 +60,7 @@ class NotificationSettingsScreen extends ConsumerWidget {
                   const Divider(height: 1),
                   const ListTile(
                     title: Text('Poll while app is open'),
-                    subtitle: Text('iOS may pause checks in the background. Reliable push is optional and configured separately.'),
+                    subtitle: Text('Local alerts pause while push is configured for this instance.'),
                   ),
                 ],
               ),

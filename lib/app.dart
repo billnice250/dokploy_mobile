@@ -25,12 +25,18 @@ class _DokployMobileAppState extends ConsumerState<DokployMobileApp> {
   StreamSubscription<void>? _pushTap;
   StreamSubscription<String>? _pushHistory;
 
+  void _openNotification(String route) {
+    if (!mounted || router.state.uri.toString() == route) return;
+    unawaited(router.push<void>(route));
+  }
+
   @override
   void initState() {
     super.initState();
     _coordinator = NotificationCoordinator(
       store: ref.read(notificationStoreProvider),
       notifications: LocalNotificationService.instance,
+      hasActiveDelivery: PushNotifications.instance.hasActiveDelivery,
       onHistoryChanged: () {
         final id = ref.read(currentInstanceProvider).id;
         ref.invalidate(notificationHistoryProvider(id));
@@ -48,17 +54,17 @@ class _DokployMobileAppState extends ConsumerState<DokployMobileApp> {
       },
     )..start();
     _routeSubscription =
-        LocalNotificationService.instance.routes.listen(router.go);
+        LocalNotificationService.instance.routes.listen(_openNotification);
     _pushHistory = PushNotifications.instance.history.listen((id) {
       if (mounted) ref.invalidate(notificationHistoryProvider(id));
     });
     _pushTap = PushNotifications.instance.taps.listen((_) {
-      if (mounted) router.go('/notifications');
+      _openNotification('/notifications');
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(PushNotifications.instance.restore());
       final initialRoute = LocalNotificationService.instance.takeInitialRoute();
-      if (initialRoute != null) router.go(initialRoute);
+      if (initialRoute != null) _openNotification(initialRoute);
     });
   }
 

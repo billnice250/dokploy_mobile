@@ -1,9 +1,70 @@
+import 'package:dokploy_mobile/core/local_notifications.dart';
+import 'package:dokploy_mobile/data/notification_store.dart';
+import 'package:dokploy_mobile/data/repository.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:dokploy_mobile/core/notification_coordinator.dart';
 import 'package:dokploy_mobile/domain/models.dart';
 import 'package:dokploy_mobile/domain/notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+class _Deployments extends Fake implements DokployRepository {
+  HealthState status = HealthState.failed;
+
+  @override
+  Future<List<DeploymentModel>> deployments() async => [
+        DeploymentModel(
+          id: 'd1',
+          service: 'api',
+          status: status,
+          createdAt: DateTime(2026),
+        ),
+      ];
+}
+
+class _Alerts extends Fake implements LocalNotificationService {
+  int shown = 0;
+
+  @override
+  Future<void> show(NotificationEvent event, {bool critical = false}) async {
+    shown++;
+  }
+}
+
 void main() {
+  testWidgets('push suppresses local alerts without replay on disconnect',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    const store = NotificationStore();
+    await store.saveDeploymentSnapshot('prod', {'d1': 'deploying'});
+    final alerts = _Alerts();
+    final repository = _Deployments();
+    var push = true;
+    final coordinator = NotificationCoordinator(
+      store: store,
+      notifications: alerts,
+      hasActiveDelivery: (id) async => push && id == 'prod',
+      onHistoryChanged: () {},
+    );
+    coordinator.configure(
+      repository: repository,
+      instance: const DokployInstance(
+          id: 'prod', name: 'Prod', baseUrl: 'https://example.org'),
+      preferences: const NotificationPreferences(enabled: true),
+    );
+    await tester.pump();
+    expect(await store.deploymentSnapshot('prod'), {'d1': 'failed'});
+    expect(await store.history(instanceId: 'prod'), isEmpty);
+    expect(alerts.shown, 0);
+    push = false;
+    await tester.pump(const Duration(minutes: 1));
+    expect(alerts.shown, 0);
+    repository.status = HealthState.healthy;
+    await tester.pump(const Duration(minutes: 1));
+    expect(alerts.shown, 1);
+    expect(await store.history(instanceId: 'prod'), hasLength(1));
+    coordinator.dispose();
+  });
+
   group('quiet hours', () {
     test('supports a range that crosses midnight', () {
       const preferences = NotificationPreferences(

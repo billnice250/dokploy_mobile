@@ -109,11 +109,11 @@ class _PushSetupCardState extends ConsumerState<PushSetupCard> {
           final status = await gateway.status(device, sub);
           if (_active(id)) setState(() => _acceptPolicy(status));
         } catch (_) {
-          if (_active(id)) setState(() => _notice = 'Gateway unreachable. Existing local polling still works.');
+          if (_active(id)) setState(() => _notice = 'Gateway unreachable. Delivery settings are unchanged.');
         }
       }
     } catch (_) {
-      if (_active(id)) setState(() => _notice = 'Push settings unavailable. Polling still works.');
+      if (_active(id)) setState(() => _notice = 'Push settings unavailable. Check your delivery settings.');
     }
   }
 
@@ -126,7 +126,7 @@ class _PushSetupCardState extends ConsumerState<PushSetupCard> {
     } on PushSetupException catch (error) {
       if (_active(id)) setState(() => _notice = error.message);
     } catch (_) {
-      if (_active(id)) setState(() => _notice = 'Could not complete push setup. Polling still works.');
+      if (_active(id)) setState(() => _notice = 'Could not complete push setup. Check your delivery settings.');
     } finally {
       if (_active(id)) setState(() => _busy = false);
     }
@@ -393,7 +393,21 @@ class _PushSetupCardState extends ConsumerState<PushSetupCard> {
             ? null : () => _run(_enable), child: const Text('Enable and test push')),
         ],
         if (sub != null) ...[
-          Text(sub.installed ? 'Webhook configured' : 'Paired • manual setup may be needed'),
+          Text(sub.installed ? 'Webhook configured • local alerts paused' : 'Paired • manual setup may be needed'),
+          if (!sub.installed)
+            OutlinedButton(
+              onPressed: _busy || gateway == null || device == null
+                  ? null
+                  : () => _run((id) async {
+                      final installed = sub.configured(
+                        sub.destination ?? sub.webhookUrl,
+                        sub.channelName ?? 'DployGo ${sub.id}',
+                      );
+                      await _store.saveSubscription(gateway, id, installed);
+                      if (_active(id)) setState(() => _sub = installed);
+                    }),
+              child: const Text('Confirm manual webhook and pause local alerts'),
+            ),
           if (_status?['status'] is String) Text('Gateway: ${_status!['status']}'),
           if (_status?['lastEventAt'] is String) Text('Last received: ${_status!['lastEventAt']}'),
           _criticalPolicy(sub),

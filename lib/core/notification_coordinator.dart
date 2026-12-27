@@ -12,11 +12,13 @@ class NotificationCoordinator with WidgetsBindingObserver {
   NotificationCoordinator({
     required NotificationStore store,
     required LocalNotificationService notifications,
+    required this.hasActiveDelivery,
     required VoidCallback onHistoryChanged,
   })  : _store = store,
         _notifications = notifications,
         _onHistoryChanged = onHistoryChanged;
 
+  final Future<bool> Function(String) hasActiveDelivery;
   final NotificationStore _store;
   final LocalNotificationService _notifications;
   final VoidCallback _onHistoryChanged;
@@ -81,8 +83,11 @@ class NotificationCoordinator with WidgetsBindingObserver {
         for (final deployment in deployments)
           deployment.id: deployment.status.name,
       };
-      if (before.isNotEmpty) {
+      // Keep the baseline current so disconnecting push cannot replay events.
+      if (before.isNotEmpty &&
+          !await hasActiveDelivery(instance.id)) {
         for (final deployment in deployments) {
+          if (!_shouldPoll || _instance?.id != instance.id) return;
           final oldStatus = before[deployment.id];
           if (oldStatus == deployment.status.name) continue;
           final event = DeploymentTransitionDetector.eventFor(

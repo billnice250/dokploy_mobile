@@ -21,6 +21,21 @@ class PushNotifications {
   bool get configured => !kIsWeb && (Platform.isIOS || Platform.isAndroid) &&
       [_project, _sender, _apiKey, _appId].every((v) => v.isNotEmpty);
 
+  Future<bool> hasActiveDelivery(String instanceId) async {
+    if (!configured) return false;
+    try {
+      final gateway = PushGateway();
+      const store = PushRegistrationStore();
+      final sub = await store.subscription(gateway, instanceId);
+      if (sub == null || !sub.installed) return false;
+      gateway.validateSubscription(sub);
+      return await store.device(gateway) != null;
+    } catch (_) {
+      // Keep local alerts available when registration cannot be loaded.
+      return false;
+    }
+  }
+
   Future<FirebaseMessaging>? _initializing;
   StreamSubscription<String>? _refresh;
   StreamSubscription<RemoteMessage>? _opened;

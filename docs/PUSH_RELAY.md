@@ -1,7 +1,11 @@
 # Optional reliable push notifications
 
 DployGo normally connects directly to your Dokploy instances and polls for
-local notification events. Reliable push is a separate, optional feature.
+local notification events. Once push is configured for an instance, polling
+updates its deployment baseline without generating local alerts or history
+entries. For manual webhooks, confirm setup in the app after testing delivery.
+Disconnecting push restores local alerts if enabled. A gateway outage alone
+does not switch delivery modes.
 The app remains usable when push is not configured, notification permission
 is denied, or the gateway is unreachable. The gateway is not required for
 normal server management.

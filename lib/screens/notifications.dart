@@ -52,7 +52,10 @@ class NotificationsScreen extends ConsumerWidget {
                         .read(notificationStoreProvider)
                         .markRead(items[index].id);
                     ref.invalidate(notificationHistoryProvider(instance.id));
-                    if (context.mounted) context.push(items[index].route);
+                    final route = items[index].route;
+                    if (context.mounted && route != '/notifications') {
+                      context.push(route);
+                    }
                   },
                 ),
               ),
