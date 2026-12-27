@@ -1,0 +1,147 @@
+name: Android standalone APK
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/android_apk.yml'
+      - 'android/**'
+      - 'lib/**'
+      - 'assets/**'
+      - 'pubspec.*'
+      - 'test/**'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a public GitHub preview release (main only)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.1'
+          cache: true
+      - name: Install Flutter dependencies
+        run: flutter pub get
+      - name: Test
+        run: flutter test
+      - name: Prepare disposable CI signing key
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          password="$(openssl rand -hex 24)"
+          echo "::add-mask::$password"
+          key="$RUNNER_TEMP/preview.p12"
+          keytool -genkeypair -storetype PKCS12 -keystore "$key" \
+            -storepass "$password" -keypass "$password" -alias preview \
+            -keyalg RSA -keysize 3072 -validity 3650 -dname 'CN=DployGo disposable CI'
+          {
+            echo "DPLOYGO_APK_CHANNEL=ci"
+            echo "DPLOYGO_PREVIEW_KEYSTORE=$key"
+            echo "DPLOYGO_PREVIEW_STORE_PASSWORD=$password"
+            echo "DPLOYGO_PREVIEW_KEY_ALIAS=preview"
+            echo "DPLOYGO_PREVIEW_KEY_PASSWORD=$password"
+          } >> "$GITHUB_ENV"
+      - name: Prepare dedicated preview signing key
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.PREVIEW_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.PREVIEW_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.PREVIEW_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.PREVIEW_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${KEYSTORE_BASE64:?PREVIEW_KEYSTORE_BASE64 is required}"
+          : "${STORE_PASSWORD:?PREVIEW_KEYSTORE_PASSWORD is required}"
+          : "${KEY_ALIAS:?PREVIEW_KEY_ALIAS is required}"
+          key="$RUNNER_TEMP/preview.p12"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$key"
+          {
+            echo "DPLOYGO_APK_CHANNEL=preview"
+            echo "DPLOYGO_PREVIEW_KEYSTORE=$key"
+            echo "DPLOYGO_PREVIEW_STORE_PASSWORD=$STORE_PASSWORD"
+            echo "DPLOYGO_PREVIEW_KEY_ALIAS=$KEY_ALIAS"
+            echo "DPLOYGO_PREVIEW_KEY_PASSWORD=${KEY_PASSWORD:-$STORE_PASSWORD}"
+          } >> "$GITHUB_ENV"
+      - name: Build standalone APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter build apk --release --build-number "$((10000 + GITHUB_RUN_NUMBER))"
+      - name: Verify signature, package and checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          tools="$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          "$tools/apksigner" verify --verbose --print-certs "$apk"
+          package="it.billnice.apps.dokploy.preview"
+          if [[ "$DPLOYGO_APK_CHANNEL" == ci ]]; then package="$package.ci"; fi
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/apk-badging.txt"
+          grep -F "package: name='$package'" "$RUNNER_TEMP/apk-badging.txt"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/apk-badging.txt"; then
+            echo 'Refusing a debuggable APK' >&2
+            exit 1
+          fi
+          grep -F "android.permission.INTERNET" "$RUNNER_TEMP/apk-badging.txt"
+          mkdir -p dist
+          cp "$apk" dist/DployGo-Preview.apk
+          (cd dist && sha256sum DployGo-Preview.apk > DployGo-Preview.apk.sha256)
+      - name: Remove temporary signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/preview.p12"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dploygo-android-preview
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dploygo-android-preview
+          path: dist
+      - name: Publish preview-only GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum -c DployGo-Preview.apk.sha256
+          gh release create "android-preview-${GITHUB_RUN_NUMBER}" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --prerelease --latest=false --title "DployGo Android Preview (build ${GITHUB_RUN_NUMBER})" \
+            --notes "Standalone preview, separate from Google Play. Device testing is not guaranteed. Sideloading does not count towards Google Play closed testing." \
+            DployGo-Preview.apk DployGo-Preview.apk.sha256

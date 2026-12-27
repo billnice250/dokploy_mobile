@@ -31,6 +31,18 @@ feature or relying on it in production.
 - Secure credential storage through Keychain and Android secure storage
 - Mobile, tablet, dark-theme, and demo-mode support
 
+## Get DployGo
+
+- [iOS / iPadOS on the App Store](https://apps.apple.com/app/id6801928810)
+- Android: [request access to the Google Play closed beta](https://github.com/billnice250/dokploy_mobile/issues/12).
+- Standalone Android previews: check [GitHub prereleases](https://github.com/billnice250/dokploy_mobile/releases)
+  for releases tagged `android-preview-*`. Until a preview is published, there
+  is no public prebuilt download. See [APK build and install instructions](docs/ANDROID_PREVIEW.md)
+  for the CI artifact and build workflow.
+
+The preview is independently signed and does not replace the Play app or
+count towards Play testing requirements. It may not have been device tested.
+
 ## Quick start
 
 ### Prerequisites

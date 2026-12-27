@@ -29,6 +29,8 @@ concurrency:
 
 jobs:
   deploy:
+    # Standalone GitHub preview releases are never Play production releases.
+    if: github.event_name != 'release' || !startsWith(github.event.release.tag_name, 'android-preview-')
     runs-on: ubuntu-latest
 
     permissions:
