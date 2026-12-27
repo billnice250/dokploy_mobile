@@ -39,6 +39,10 @@ still gates `server.all` on `server.read` and filters by server assignments.
 Both v0.31.13 and v0.32.0 expose `user.getMonitoringStatus` and
 `server.getAgentMetrics` under `monitoring.read`. Omit `serverId` for the
 Dokploy host. Earlier installations can use the legacy metrics token path.
+Application monitoring in v0.32 uses `GET server.getAgentContainerMetrics` with
+`serviceId`, `appName`, optional `serverId` and `range=1h`; samples provide epoch-ms timestamps, CPU percent, memory bytes, and network byte rates. The legacy `application.readAppMonitoring` route is absent in v0.32.
+Fallback occurs only for an absent agent endpoint, not for denied permissions.
+Restricted API keys cannot open WebSocket shells in v0.32; the app displays a permission error without retrying as a different identity.
 
 Dokploy v0.31 adds server security inspection, observability
 exports, service transfers, and backup file listing/download flows. The public API reference documents four schedule types

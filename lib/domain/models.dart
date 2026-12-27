@@ -5,7 +5,7 @@ enum ServiceKind {
   mysql,
   mariadb,
   mongo,
-  redis
+  redis,
 }
 
 enum HealthState {
@@ -15,7 +15,7 @@ enum HealthState {
   stopped,
   deploying,
   restarting,
-  unknown
+  unknown,
 }
 
 class ServiceEnvironment {
@@ -64,11 +64,7 @@ class ContainerInstance {
   bool get running => state.toLowerCase() == 'running';
 }
 
-enum InstanceAuthMode {
-  apiKey,
-  apiKeyAndClientCertificate,
-  clientCertificate,
-}
+enum InstanceAuthMode { apiKey, apiKeyAndClientCertificate, clientCertificate }
 
 class DokployInstance {
   const DokployInstance({
@@ -169,12 +165,13 @@ class CapabilitySet {
 }
 
 class ProjectModel {
-  const ProjectModel(
-      {required this.id,
-      required this.name,
-      this.description = '',
-      this.environmentCount = 0,
-      this.serviceCount = 0});
+  const ProjectModel({
+    required this.id,
+    required this.name,
+    this.description = '',
+    this.environmentCount = 0,
+    this.serviceCount = 0,
+  });
   final String id, name, description;
   final int environmentCount, serviceCount;
 }
@@ -220,29 +217,34 @@ class ServiceDomain {
 }
 
 class ServiceModel {
-  const ServiceModel(
-      {required this.id,
-      required this.name,
-      required this.kind,
-      required this.status,
-      this.project = 'Production',
-      this.image = '',
-      this.domain = '',
-      this.domainLinks = const [],
-      this.cpu = 0,
-      this.memoryMb = 0,
-      this.networkReceivedMb = 0,
-      this.networkSentMb = 0,
-      this.appName = '',
-      this.serverId = '',
-      this.metricsAvailable = true,
-      this.metricsUpdatedAt});
+  const ServiceModel({
+    required this.id,
+    required this.name,
+    required this.kind,
+    required this.status,
+    this.project = 'Production',
+    this.image = '',
+    this.domain = '',
+    this.domainLinks = const [],
+    this.cpu = 0,
+    this.memoryMb = 0,
+    this.networkReceivedMb = 0,
+    this.networkSentMb = 0,
+    this.networkMetricsAreRates = false,
+    this.appName = '',
+    this.serverId = '',
+    this.metricsAvailable = true,
+    this.metricsUpdatedAt,
+  });
   final String id, name, project, image, domain, appName, serverId;
   final List<ServiceDomain> domainLinks;
   final ServiceKind kind;
   final HealthState status;
   final double cpu, memoryMb, networkReceivedMb, networkSentMb;
   final bool metricsAvailable;
+
+  /// True for agent network byte rates converted to MB/s.
+  final bool networkMetricsAreRates;
   final DateTime? metricsUpdatedAt;
 
   @override
@@ -264,6 +266,7 @@ class ServiceModel {
     double? memoryMb,
     double? networkReceivedMb,
     double? networkSentMb,
+    bool? networkMetricsAreRates,
     bool? metricsAvailable,
     DateTime? metricsUpdatedAt,
   }) =>
@@ -282,6 +285,8 @@ class ServiceModel {
         memoryMb: memoryMb ?? this.memoryMb,
         networkReceivedMb: networkReceivedMb ?? this.networkReceivedMb,
         networkSentMb: networkSentMb ?? this.networkSentMb,
+        networkMetricsAreRates:
+            networkMetricsAreRates ?? this.networkMetricsAreRates,
         metricsAvailable: metricsAvailable ?? this.metricsAvailable,
         metricsUpdatedAt: metricsUpdatedAt ?? this.metricsUpdatedAt,
       );
@@ -311,21 +316,22 @@ class DeploymentRollback {
 }
 
 class DeploymentModel {
-  const DeploymentModel(
-      {required this.id,
-      required this.service,
-      required this.status,
-      required this.createdAt,
-      this.serviceId = '',
-      this.applicationId = '',
-      this.commit = '',
-      this.branch = 'main',
-      this.message = '',
-      this.title = '',
-      this.errorMessage = '',
-      this.startedAt,
-      this.finishedAt,
-      this.durationSeconds = 0});
+  const DeploymentModel({
+    required this.id,
+    required this.service,
+    required this.status,
+    required this.createdAt,
+    this.serviceId = '',
+    this.applicationId = '',
+    this.commit = '',
+    this.branch = 'main',
+    this.message = '',
+    this.title = '',
+    this.errorMessage = '',
+    this.startedAt,
+    this.finishedAt,
+    this.durationSeconds = 0,
+  });
   final String id,
       service,
       serviceId,
@@ -342,22 +348,23 @@ class DeploymentModel {
 }
 
 class ServerModel {
-  const ServerModel(
-      {required this.id,
-      required this.name,
-      required this.host,
-      required this.status,
-      required this.cpu,
-      required this.memory,
-      required this.disk,
-      this.metricsAvailable = true,
-      this.uptimeSeconds = 0,
-      this.networkInKbps = 0,
-      this.networkOutKbps = 0,
-      this.memoryUsedGb = 0,
-      this.memoryTotalGb = 0,
-      this.diskTotalGb = 0,
-      this.monitoringConfigured = true});
+  const ServerModel({
+    required this.id,
+    required this.name,
+    required this.host,
+    required this.status,
+    required this.cpu,
+    required this.memory,
+    required this.disk,
+    this.metricsAvailable = true,
+    this.uptimeSeconds = 0,
+    this.networkInKbps = 0,
+    this.networkOutKbps = 0,
+    this.memoryUsedGb = 0,
+    this.memoryTotalGb = 0,
+    this.diskTotalGb = 0,
+    this.monitoringConfigured = true,
+  });
   final String id, name, host;
   final HealthState status;
   final double cpu,
@@ -435,25 +442,27 @@ class BackupHealth {
 }
 
 class ScheduleModel {
-  const ScheduleModel(
-      {required this.id,
-      required this.name,
-      required this.cron,
-      required this.lastStatus,
-      this.lastRun,
-      this.nextRun});
+  const ScheduleModel({
+    required this.id,
+    required this.name,
+    required this.cron,
+    required this.lastStatus,
+    this.lastRun,
+    this.nextRun,
+  });
   final String id, name, cron;
   final HealthState lastStatus;
   final DateTime? lastRun, nextRun;
 }
 
 class DomainModel {
-  const DomainModel(
-      {required this.id,
-      required this.host,
-      required this.target,
-      required this.https,
-      required this.port});
+  const DomainModel({
+    required this.id,
+    required this.host,
+    required this.target,
+    required this.https,
+    required this.port,
+  });
   final String id, host, target;
   final bool https;
   final int port;
@@ -492,14 +501,15 @@ class TraefikRequestPage {
 }
 
 class DashboardSnapshot {
-  const DashboardSnapshot(
-      {required this.running,
-      required this.stopped,
-      required this.failed,
-      required this.projects,
-      required this.deployments,
-      required this.servers,
-      required this.attention});
+  const DashboardSnapshot({
+    required this.running,
+    required this.stopped,
+    required this.failed,
+    required this.projects,
+    required this.deployments,
+    required this.servers,
+    required this.attention,
+  });
   final int running, stopped, failed;
   final List<ProjectModel> projects;
   final List<DeploymentModel> deployments;
@@ -508,15 +518,16 @@ class DashboardSnapshot {
 }
 
 class ServerDiagnostics {
-  const ServerDiagnostics(
-      {this.cpuCount,
-      this.containers,
-      this.services,
-      this.networks,
-      this.memoryUsed,
-      this.memoryTotal,
-      this.diskUsed,
-      this.diskTotal});
+  const ServerDiagnostics({
+    this.cpuCount,
+    this.containers,
+    this.services,
+    this.networks,
+    this.memoryUsed,
+    this.memoryTotal,
+    this.diskUsed,
+    this.diskTotal,
+  });
   final num? cpuCount, containers, services, networks;
   final num? memoryUsed, memoryTotal, diskUsed, diskTotal;
 }

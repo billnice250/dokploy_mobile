@@ -20,15 +20,17 @@ import '../data/real_repository.dart';
 import '../data/tls_credentials.dart';
 import '../domain/models.dart';
 
-final _packageInfoProvider =
-    FutureProvider<PackageInfo>((ref) => PackageInfo.fromPlatform());
+final _packageInfoProvider = FutureProvider<PackageInfo>(
+  (ref) => PackageInfo.fromPlatform(),
+);
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
   static final _blogUri = Uri.parse('https://blog.billnice.it/');
-  static final _repositoryUri =
-      Uri.parse('https://github.com/billnice250/dokploy_mobile');
+  static final _repositoryUri = Uri.parse(
+    'https://github.com/billnice250/dokploy_mobile',
+  );
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -60,8 +62,9 @@ class SettingsScreen extends ConsumerWidget {
           if (current.demo) _instanceTile(context, current, selected: true),
           ...instances.when(
             loading: () => const [LinearProgressIndicator()],
-            error: (error, _) =>
-                [Text('Could not load saved instances: $error')],
+            error: (error, _) => [
+              Text('Could not load saved instances: $error'),
+            ],
             data: (items) => items
                 .map(
                   (instance) => Padding(
@@ -71,11 +74,8 @@ class SettingsScreen extends ConsumerWidget {
                       instance,
                       selected: current.id == instance.id,
                       onTap: () => _switchInstance(context, ref, instance),
-                      onEdit: () => _configureInstance(
-                        context,
-                        ref,
-                        existing: instance,
-                      ),
+                      onEdit: () =>
+                          _configureInstance(context, ref, existing: instance),
                       onRemove: () => _removeInstance(context, ref, instance),
                     ),
                   ),
@@ -154,7 +154,8 @@ class SettingsScreen extends ConsumerWidget {
               leading: const Icon(Icons.notifications_active_outlined),
               title: const Text('Deployment alerts'),
               subtitle: const Text(
-                  'Polling, quiet hours, event rules and push readiness'),
+                'Polling, quiet hours, event rules and push readiness',
+              ),
               trailing: const Icon(Icons.chevron_right_rounded),
             ),
           ),
@@ -171,7 +172,8 @@ class SettingsScreen extends ConsumerWidget {
                   leading: Icon(Icons.https_outlined),
                   title: Text('HTTPS required'),
                   subtitle: Text(
-                      'Invalid TLS certificates are never accepted globally.'),
+                    'Invalid TLS certificates are never accepted globally.',
+                  ),
                 ),
                 const ListTile(
                   leading: Icon(Icons.key),
@@ -204,18 +206,22 @@ class SettingsScreen extends ConsumerWidget {
                   leading: Icon(Icons.api_outlined),
                   title: Text('Target Dokploy API'),
                   subtitle: Text(
-                    'Dokploy v0.30.0 • capability fallbacks remain enabled for older instances',
+                    'Dokploy v0.32.0 • capability fallbacks remain enabled for older instances',
                   ),
                 ),
                 const Divider(height: 1),
                 ListTile(
                   leading: const Icon(Icons.dns_outlined),
-                  title: Text(current.demo
-                      ? 'Demo compatibility adapter'
-                      : 'Connected API endpoint'),
-                  subtitle: Text(current.demo
-                      ? 'No remote Dokploy API is used in demo mode.'
-                      : _apiEndpoint(current)),
+                  title: Text(
+                    current.demo
+                        ? 'Demo compatibility adapter'
+                        : 'Connected API endpoint',
+                  ),
+                  subtitle: Text(
+                    current.demo
+                        ? 'No remote Dokploy API is used in demo mode.'
+                        : _apiEndpoint(current),
+                  ),
                 ),
                 const Divider(height: 1),
                 const ListTile(
@@ -342,8 +348,10 @@ class SettingsScreen extends ConsumerWidget {
                         onTap: onRemove,
                         child: const Row(
                           children: [
-                            Icon(Icons.delete_outline,
-                                color: DokployTheme.danger),
+                            Icon(
+                              Icons.delete_outline,
+                              color: DokployTheme.danger,
+                            ),
                             SizedBox(width: 10),
                             Text('Remove'),
                           ],
@@ -392,7 +400,8 @@ class SettingsScreen extends ConsumerWidget {
       builder: (dialogContext) => AlertDialog(
         title: Text('Remove ${instance.name}?'),
         content: const Text(
-            'The saved profile and its API key will be removed from this device.'),
+          'The saved profile and its API key will be removed from this device.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -526,8 +535,9 @@ class SettingsScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 16),
                   TextField(
-                      controller: name,
-                      decoration: const InputDecoration(labelText: 'Name')),
+                    controller: name,
+                    decoration: const InputDecoration(labelText: 'Name'),
+                  ),
                   const SizedBox(height: 10),
                   TextField(
                     controller: url,
@@ -572,7 +582,9 @@ class SettingsScreen extends ConsumerWidget {
                       obscureText: true,
                       enableSuggestions: false,
                       autocorrect: false,
-                      decoration: const InputDecoration(labelText: 'API key'),
+                      decoration: const InputDecoration(
+                        labelText: 'API key',
+                      ),
                     ),
                   ],
                   if (authMode != InstanceAuthMode.clientCertificate) ...[
@@ -622,18 +634,27 @@ class SettingsScreen extends ConsumerWidget {
                               ? null
                               : () async {
                                   try {
-                                    final picked = await _pickFiles(
-                                      const ['pem', 'crt', 'cer', 'p7b', 'p7c'],
-                                      allowMultiple: true,
-                                    );
+                                    final picked = await _pickFiles(const [
+                                      'pem',
+                                      'crt',
+                                      'cer',
+                                      'p7b',
+                                      'p7c',
+                                    ], allowMultiple: true);
                                     if (picked.isEmpty) return;
                                     final normalized = picked
-                                        .map((file) =>
-                                            normalizeTrustBundle(file.bytes))
+                                        .map(
+                                          (file) => normalizeTrustBundle(
+                                            file.bytes,
+                                          ),
+                                        )
                                         .join('\n');
-                                    final certificates =
-                                        inspectTrustBundle(normalized);
-                                    validateCertificateValidity(certificates);
+                                    final certificates = inspectTrustBundle(
+                                      normalized,
+                                    );
+                                    validateCertificateValidity(
+                                      certificates,
+                                    );
                                     setLocalState(() {
                                       caPemBundle = normalized;
                                       caCertificates = certificates;
@@ -643,8 +664,10 @@ class SettingsScreen extends ConsumerWidget {
                                       error = null;
                                     });
                                   } catch (failure) {
-                                    setLocalState(() => error =
-                                        'Could not read CA chain: $failure');
+                                    setLocalState(
+                                      () => error =
+                                          'Could not read CA chain: $failure',
+                                    );
                                   }
                                 },
                         ),
@@ -692,9 +715,10 @@ class SettingsScreen extends ConsumerWidget {
                             onTap: busy
                                 ? null
                                 : () async {
-                                    final files = await _pickFiles(
-                                      const ['p12', 'pfx'],
-                                    );
+                                    final files = await _pickFiles(const [
+                                      'p12',
+                                      'pfx',
+                                    ]);
                                     if (files.isEmpty) return;
                                     final picked = files.first;
                                     setLocalState(() {
@@ -714,14 +738,21 @@ class SettingsScreen extends ConsumerWidget {
                                       );
                                     } catch (failure) {
                                       if (!sheetContext.mounted) return;
-                                      setLocalState(() => error =
-                                          'Enter the correct certificate password, then validate: $failure');
+                                      setLocalState(
+                                        () => error =
+                                            'Enter the correct certificate password, then validate: $failure',
+                                      );
                                     }
                                   },
                           ),
                           if (clientPkcs12 != null)
                             Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                              padding: const EdgeInsets.fromLTRB(
+                                16,
+                                0,
+                                16,
+                                14,
+                              ),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
@@ -756,14 +787,20 @@ class SettingsScreen extends ConsumerWidget {
                                               });
                                             } catch (failure) {
                                               if (!sheetContext.mounted) return;
-                                              setLocalState(() => error =
-                                                  'Client certificate validation failed: $failure');
+                                              setLocalState(
+                                                () => error =
+                                                    'Client certificate validation failed: $failure',
+                                              );
                                             }
                                           },
-                                    icon: const Icon(Icons.verified_outlined),
-                                    label: Text(clientCertificate == null
-                                        ? 'Validate certificate'
-                                        : 'Certificate validated'),
+                                    icon: const Icon(
+                                      Icons.verified_outlined,
+                                    ),
+                                    label: Text(
+                                      clientCertificate == null
+                                          ? 'Validate certificate'
+                                          : 'Certificate validated',
+                                    ),
                                   ),
                                 ],
                               ),
@@ -771,7 +808,12 @@ class SettingsScreen extends ConsumerWidget {
                           if (clientCertificate != null)
                             _CertificateDetails(
                               certificate: clientCertificate!,
-                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                              padding: const EdgeInsets.fromLTRB(
+                                16,
+                                0,
+                                16,
+                                14,
+                              ),
                             ),
                         ],
                       ),
@@ -792,8 +834,10 @@ class SettingsScreen extends ConsumerWidget {
                   if (error != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 12),
-                      child: Text(error!,
-                          style: const TextStyle(color: DokployTheme.danger)),
+                      child: Text(
+                        error!,
+                        style: const TextStyle(color: DokployTheme.danger),
+                      ),
                     ),
                   const SizedBox(height: 16),
                   FilledButton.icon(
@@ -865,8 +909,9 @@ class SettingsScreen extends ConsumerWidget {
                                 instance: instance,
                                 secrets: secrets,
                               );
-                              await ref
-                                  .read(instanceConnectionProbeProvider)(api);
+                              await ref.read(
+                                instanceConnectionProbeProvider,
+                              )(api);
                               final wasSelected = existing == null ||
                                   ref.read(currentInstanceProvider).id ==
                                       existing.id;
@@ -880,14 +925,11 @@ class SettingsScreen extends ConsumerWidget {
                                 setActiveInstance: wasSelected,
                               );
                               if (sheetContext.mounted) {
-                                Navigator.pop(
-                                  sheetContext,
-                                  (
-                                    instance: instance,
-                                    api: api,
-                                    activate: wasSelected,
-                                  ),
-                                );
+                                Navigator.pop(sheetContext, (
+                                  instance: instance,
+                                  api: api,
+                                  activate: wasSelected,
+                                ));
                               }
                             } catch (failure) {
                               setLocalState(() {
@@ -900,14 +942,18 @@ class SettingsScreen extends ConsumerWidget {
                         ? const SizedBox(
                             width: 18,
                             height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                            ),
                           )
                         : const Icon(Icons.link),
-                    label: Text(busy
-                        ? 'Testing…'
-                        : existing == null
-                            ? 'Test & save'
-                            : 'Test & update'),
+                    label: Text(
+                      busy
+                          ? 'Testing…'
+                          : existing == null
+                              ? 'Test & save'
+                              : 'Test & update',
+                    ),
                   ),
                   const SizedBox(height: 6),
                   TextButton(
@@ -929,8 +975,9 @@ class SettingsScreen extends ConsumerWidget {
     if (saved == null || !context.mounted) return;
     if (saved.activate) {
       ref.read(currentInstanceProvider.notifier).state = saved.instance;
-      ref.read(repositoryProvider.notifier).state =
-          RealDokployRepository(saved.api);
+      ref.read(repositoryProvider.notifier).state = RealDokployRepository(
+        saved.api,
+      );
       _invalidateData(ref);
     }
     ref.invalidate(instancesProvider);
@@ -1062,9 +1109,9 @@ class _AppVersionFooter extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             'DployGo',
-            style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
+            style: Theme.of(
+              context,
+            ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 3),
           Text(
@@ -1205,11 +1252,8 @@ class _ApiKeyGuideContent extends StatelessWidget {
             child: const Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(
-                  Icons.shield_outlined,
-                  color: DokployTheme.warning,
-                  size: 20,
-                ),
+                Icon(Icons.shield_outlined,
+                    color: DokployTheme.warning, size: 20),
                 SizedBox(width: 10),
                 Expanded(
                   child: Text(
@@ -1221,6 +1265,11 @@ class _ApiKeyGuideContent extends StatelessWidget {
             ),
           ),
           SizedBox(height: compact ? 10 : 14),
+          const _SafetyPoint(
+            icon: Icons.vpn_key_outlined,
+            text:
+                'Dokploy 0.32 supports restricted API keys. Prefer restricted keys for ordinary operations; WebSocket terminal and live log access require full access.',
+          ),
           const _SafetyPoint(
             icon: Icons.lock_outline_rounded,
             text:
@@ -1307,10 +1356,7 @@ class _SafetyPoint extends StatelessWidget {
             Expanded(
               child: Text(
                 text,
-                style: const TextStyle(
-                  color: DokployTheme.muted,
-                  height: 1.3,
-                ),
+                style: const TextStyle(color: DokployTheme.muted, height: 1.3),
               ),
             ),
           ],

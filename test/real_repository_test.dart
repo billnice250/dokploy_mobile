@@ -144,39 +144,41 @@ void main() {
     expect(deployment.finishedAt, isNull);
   });
 
-  test('preserves application build settings when saving environment',
-      () async {
-    final api = _FakeApi(
-      applicationPayload: const {
-        'env': 'TOKEN=old',
+  test(
+    'preserves application build settings when saving environment',
+    () async {
+      final api = _FakeApi(
+        applicationPayload: const {
+          'env': 'TOKEN=old',
+          'buildArgs': 'FLAVOR=production',
+          'buildSecrets': 'NPM_TOKEN=secret',
+          'createEnvFile': true,
+        },
+      );
+      final repository = RealDokployRepository(api);
+      const service = ServiceModel(
+        id: 'application-1',
+        name: 'app',
+        kind: ServiceKind.application,
+        status: HealthState.healthy,
+      );
+
+      final environment = await repository.environment(service);
+      await repository.saveEnvironment(
+        service,
+        environment.copyWith(env: 'TOKEN=new'),
+      );
+
+      expect(api.savedEnvironmentResource, 'application');
+      expect(api.savedEnvironmentPayload, {
+        'applicationId': 'application-1',
+        'env': 'TOKEN=new',
         'buildArgs': 'FLAVOR=production',
         'buildSecrets': 'NPM_TOKEN=secret',
         'createEnvFile': true,
-      },
-    );
-    final repository = RealDokployRepository(api);
-    const service = ServiceModel(
-      id: 'application-1',
-      name: 'app',
-      kind: ServiceKind.application,
-      status: HealthState.healthy,
-    );
-
-    final environment = await repository.environment(service);
-    await repository.saveEnvironment(
-      service,
-      environment.copyWith(env: 'TOKEN=new'),
-    );
-
-    expect(api.savedEnvironmentResource, 'application');
-    expect(api.savedEnvironmentPayload, {
-      'applicationId': 'application-1',
-      'env': 'TOKEN=new',
-      'buildArgs': 'FLAVOR=production',
-      'buildSecrets': 'NPM_TOKEN=secret',
-      'createEnvFile': true,
-    });
-  });
+      });
+    },
+  );
 
   test('restart waits for stop before starting the service', () async {
     final api = _FakeApi(
@@ -286,156 +288,272 @@ void main() {
     expect(server.diskTotalGb, 240);
   });
 
-  test('configures monitoring with a generated token and targets cleanup',
-      () async {
-    final api = _FakeApi();
-    final repository = RealDokployRepository(api);
+  test(
+    'configures monitoring with a generated token and targets cleanup',
+    () async {
+      final api = _FakeApi();
+      final repository = RealDokployRepository(api);
 
-    await repository.setupMonitoring();
-    await repository.pruneDocker(serverId: 'server-1');
+      await repository.setupMonitoring();
+      await repository.pruneDocker(serverId: 'server-1');
 
-    final serverConfig = api.controlPlaneMonitoringConfig?['server'] as Map;
-    expect(serverConfig['token'], isA<String>());
-    expect((serverConfig['token'] as String).length, greaterThanOrEqualTo(64));
-    expect(serverConfig['port'], 4500);
-    expect(
-      serverConfig['urlCallback'],
-      'https://dokploy.example.com/api/trpc/notification.receiveNotification',
-    );
-    expect(api.prunedServerId, 'server-1');
-  });
+      final serverConfig = api.controlPlaneMonitoringConfig?['server'] as Map;
+      expect(serverConfig['token'], isA<String>());
+      expect(
+        (serverConfig['token'] as String).length,
+        greaterThanOrEqualTo(64),
+      );
+      expect(serverConfig['port'], 4500);
+      expect(
+        serverConfig['urlCallback'],
+        'https://dokploy.example.com/api/trpc/notification.receiveNotification',
+      );
+      expect(api.prunedServerId, 'server-1');
+    },
+  );
 
-  test('lists distinct application URLs without using container ports',
-      () async {
-    final api = _DomainApi(applicationData: const {
-      'domains': [
-        {
-          'host': 'app.example.com',
-          'https': true,
-          'path': '/api',
-          'port': 8080
+  test(
+    'lists distinct application URLs without using container ports',
+    () async {
+      final api = _DomainApi(
+        applicationData: const {
+          'domains': [
+            {
+              'host': 'app.example.com',
+              'https': true,
+              'path': '/api',
+              'port': 8080,
+            },
+            {'host': 'app.example.com', 'https': true, 'path': '/api'},
+            {'host': 'old.example.com', 'https': false, 'path': '/'},
+            {
+              'host': 'private.example.com',
+              'https': true,
+              'customEntrypoint': 'internal',
+            },
+            {'host': 'metadata.example.com', 'path': '/preview'},
+            {'host': 'https://other.example.com', 'https': true},
+            {'host': 'user:password@other.example.com', 'https': true},
+            {'host': 'app.example.com', 'path': '/hello\nworld', 'https': true},
+            {
+              'host': 'app.example.com',
+              'path': '/hi?token=sample',
+              'https': true,
+            },
+            {'host': 'app.example.com', 'path': '/hi\u202e', 'https': true},
+          ],
         },
-        {'host': 'app.example.com', 'https': true, 'path': '/api'},
-        {'host': 'old.example.com', 'https': false, 'path': '/'},
-        {
-          'host': 'private.example.com',
-          'https': true,
-          'customEntrypoint': 'internal',
-        },
-        {'host': 'metadata.example.com', 'path': '/preview'},
-        {'host': 'https://other.example.com', 'https': true},
-        {'host': 'user:password@other.example.com', 'https': true},
-        {'host': 'app.example.com', 'path': '/hello\nworld', 'https': true},
-        {'host': 'app.example.com', 'path': '/hi?token=sample', 'https': true},
-        {'host': 'app.example.com', 'path': '/hi\u202e', 'https': true},
-      ],
-    });
-    final result = await RealDokployRepository(api).serviceDetails(
-      const ServiceModel(
+      );
+      final result = await RealDokployRepository(api).serviceDetails(
+        const ServiceModel(
           id: 'app-1',
           name: 'App',
           kind: ServiceKind.application,
-          status: HealthState.healthy),
-    );
-    expect(api.requestedCompose, isNull);
-    expect(result.domainLinks.map((domain) => domain.label), [
-      'app.example.com/api',
-      'old.example.com',
-      'private.example.com',
-      'metadata.example.com/preview',
-    ]);
-    expect(result.domainLinks.map((domain) => domain.url?.toString()), [
-      'https://app.example.com/api',
-      'http://old.example.com',
-      null,
-      null,
-    ]);
-  });
+          status: HealthState.healthy,
+        ),
+      );
+      expect(api.requestedCompose, isNull);
+      expect(result.domainLinks.map((domain) => domain.label), [
+        'app.example.com/api',
+        'old.example.com',
+        'private.example.com',
+        'metadata.example.com/preview',
+      ]);
+      expect(result.domainLinks.map((domain) => domain.url?.toString()), [
+        'https://app.example.com/api',
+        'http://old.example.com',
+        null,
+        null,
+      ]);
+    },
+  );
 
-  test('reads Compose domains by ID when omitted from service detail',
-      () async {
-    final api = _DomainApi();
-    final result = await RealDokployRepository(api).serviceDetails(
-      const ServiceModel(
+  test(
+    'reads Compose domains by ID when omitted from service detail',
+    () async {
+      final api = _DomainApi();
+      final result = await RealDokployRepository(api).serviceDetails(
+        const ServiceModel(
           id: 'compose-1',
           name: 'Before',
           kind: ServiceKind.compose,
-          status: HealthState.healthy),
-    );
-    expect(api.requestedCompose, 'compose-1');
-    expect(result.name, 'Stack');
-    expect(result.domainLinks.single.url.toString(),
-        'https://stack.example.com/ui');
-  });
+          status: HealthState.healthy,
+        ),
+      );
+      expect(api.requestedCompose, 'compose-1');
+      expect(result.name, 'Stack');
+      expect(
+        result.domainLinks.single.url.toString(),
+        'https://stack.example.com/ui',
+      );
+    },
+  );
 
   test('a denied domain lookup does not hide Compose detail', () async {
     final result = await RealDokployRepository(_DomainApi(denyCompose: true))
-        .serviceDetails(const ServiceModel(
-            id: 'compose-1',
-            name: 'Before',
-            kind: ServiceKind.compose,
-            status: HealthState.healthy));
+        .serviceDetails(
+      const ServiceModel(
+        id: 'compose-1',
+        name: 'Before',
+        kind: ServiceKind.compose,
+        status: HealthState.healthy,
+      ),
+    );
     expect(result.name, 'Stack');
     expect(result.domainLinks, isEmpty);
   });
 
-  test('hydrates application metadata and preserves monitoring units',
-      () async {
-    final api = _FakeApi(
-      permissionPayload: const {
-        'monitoring': {'read': true},
-      },
-      applicationPayload: const {
-        'applicationId': 'application-1',
-        'name': 'ollama',
-        'appName': 'internal-applications-ollama-mx5teo',
-        'dockerImage': 'ollama/ollama:latest',
-        'domains': [
-          {'host': 'ollama.example.com'},
-        ],
-      },
-      applicationMonitoringPayload: const {
-        'cpu': [
-          {'value': '401.55%', 'time': '2026-08-16T08:00:00.000Z'},
-        ],
-        'memory': [
-          {
-            'value': {'used': '7.368GiB', 'total': '12.1GiB'},
-            'time': '2026-08-16T08:00:00.000Z',
-          },
-        ],
-        'network': [
-          {
-            'value': {'inputMb': '10.4MB', 'outputMb': '3.73MB'},
-            'time': '2026-08-16T08:00:00.000Z',
-          },
-        ],
-      },
-    );
-    final repository = RealDokployRepository(api);
-    const listed = ServiceModel(
-      id: 'application-1',
-      name: 'ollama',
-      kind: ServiceKind.application,
-      status: HealthState.healthy,
-      metricsAvailable: false,
-    );
+  test(
+    'hydrates application metadata and preserves monitoring units',
+    () async {
+      final api = _FakeApi(
+        permissionPayload: const {
+          'monitoring': {'read': true},
+        },
+        applicationPayload: const {
+          'applicationId': 'application-1',
+          'name': 'ollama',
+          'appName': 'internal-applications-ollama-mx5teo',
+          'dockerImage': 'ollama/ollama:latest',
+          'domains': [
+            {'host': 'ollama.example.com'},
+          ],
+        },
+        applicationMonitoringPayload: const {
+          'cpu': [
+            {'value': '401.55%', 'time': '2026-08-16T08:00:00.000Z'},
+          ],
+          'memory': [
+            {
+              'value': {'used': '7.368GiB', 'total': '12.1GiB'},
+              'time': '2026-08-16T08:00:00.000Z',
+            },
+          ],
+          'network': [
+            {
+              'value': {'inputMb': '10.4MB', 'outputMb': '3.73MB'},
+              'time': '2026-08-16T08:00:00.000Z',
+            },
+          ],
+        },
+      );
+      final repository = RealDokployRepository(api);
+      const listed = ServiceModel(
+        id: 'application-1',
+        name: 'ollama',
+        kind: ServiceKind.application,
+        status: HealthState.healthy,
+        metricsAvailable: false,
+      );
 
-    final service = await repository.serviceDetails(listed);
+      final service = await repository.serviceDetails(listed);
 
-    expect(service.appName, 'internal-applications-ollama-mx5teo');
-    expect(service.image, 'ollama/ollama:latest');
-    expect(service.domain, 'ollama.example.com');
-    expect(service.metricsAvailable, isTrue);
-    expect(service.cpu, 401.55);
-    expect(service.memoryMb, closeTo(7544.832, 0.001));
-    expect(service.networkReceivedMb, 10.4);
-    expect(service.networkSentMb, 3.73);
-    expect(
-      service.metricsUpdatedAt,
-      DateTime.parse('2026-08-16T08:00:00.000Z'),
-    );
-  });
+      expect(service.appName, 'internal-applications-ollama-mx5teo');
+      expect(service.image, 'ollama/ollama:latest');
+      expect(service.domain, 'ollama.example.com');
+      expect(service.metricsAvailable, isTrue);
+      expect(service.cpu, 401.55);
+      expect(service.memoryMb, closeTo(7544.832, 0.001));
+      expect(service.networkReceivedMb, 10.4);
+      expect(service.networkSentMb, 3.73);
+      expect(
+        service.metricsUpdatedAt,
+        DateTime.parse('2026-08-16T08:00:00.000Z'),
+      );
+    },
+  );
+  test(
+    'v0.32 agent service metrics are scoped, mapped, and not treated as runtime health',
+    () async {
+      final api = _FakeApi(
+        permissionPayload: const {
+          'monitoring': {'read': true},
+        },
+        applicationPayload: const {
+          'name': 'worker',
+          'appName': 'project-worker-abc',
+          'serverId': 'server-a',
+          'applicationStatus': 'idle',
+        },
+        agentContainerPayload: const {
+          'enabled': true,
+          'points': [
+            {
+              'timestamp': 1790000000000,
+              'cpu': 2,
+              'memUsed': 1048576,
+              'netRx': 0,
+              'netTx': 0,
+            },
+            {
+              'timestamp': 1790000006000,
+              'cpu': 175.5,
+              'memUsed': 2097152,
+              'netRx': 1048576,
+              'netTx': 524288,
+            },
+            {
+              'timestamp': 1790000003000,
+              'cpu': 3,
+              'memUsed': 0,
+              'netRx': 0,
+              'netTx': 0,
+            },
+          ],
+        },
+      );
+      final repository = RealDokployRepository(api);
+      const listed = ServiceModel(
+        id: 'app-a',
+        name: 'worker',
+        kind: ServiceKind.application,
+        status: HealthState.stopped,
+        metricsAvailable: false,
+      );
+      final detail = await repository.serviceDetails(listed);
+      expect(api.agentRequest, ['app-a', 'project-worker-abc', 'server-a']);
+      expect(api.legacyMonitoringCalls, 0);
+      expect(detail.metricsAvailable, isTrue);
+      expect(detail.networkMetricsAreRates, isTrue);
+      expect(detail.cpu, 175.5);
+      expect(detail.memoryMb, 2);
+      expect(detail.networkReceivedMb, 1);
+      expect(detail.networkSentMb, .5);
+      expect(
+        detail.metricsUpdatedAt,
+        DateTime.fromMillisecondsSinceEpoch(1790000006000, isUtc: true),
+      );
+      expect(detail.status, HealthState.stopped);
+    },
+  );
+
+  test(
+    'v0.32 monitoring denial does not fall back to another procedure',
+    () async {
+      final api = _FakeApi(
+        permissionPayload: const {
+          'monitoring': {'read': true},
+        },
+        applicationPayload: const {'appName': 'worker'},
+        agentFailure: const DokployFailure(
+          kind: DokployFailureKind.forbidden,
+          operation: 'agent metrics',
+          message: 'Forbidden',
+        ),
+      );
+      final result = await RealDokployRepository(api).serviceDetails(
+        const ServiceModel(
+          id: 'app-a',
+          name: 'worker',
+          kind: ServiceKind.application,
+          status: HealthState.unknown,
+          metricsAvailable: false,
+        ),
+      );
+      expect(result.metricsAvailable, isFalse);
+      expect(api.legacyMonitoringCalls, 0);
+    },
+  );
 }
 
 DokployFailure _unauthorized(String operation) => DokployFailure(
@@ -481,6 +599,8 @@ class _FakeApi extends DokployApi {
     this.serverMetricPayload = const <dynamic>[],
     this.applicationPayload = const <String, dynamic>{},
     this.applicationMonitoringPayload = const <String, dynamic>{},
+    this.agentContainerPayload,
+    this.agentFailure,
   }) : super(baseUrl: 'https://dokploy.example.com', apiKey: 'test-token');
 
   final DokployFailure? serverFailure;
@@ -493,6 +613,10 @@ class _FakeApi extends DokployApi {
   final dynamic serverMetricPayload;
   final dynamic applicationPayload;
   final dynamic applicationMonitoringPayload;
+  final dynamic agentContainerPayload;
+  final DokployFailure? agentFailure;
+  List<String?>? agentRequest;
+  int legacyMonitoringCalls = 0;
   int projectOneCalls = 0;
   int deploymentCalls = 0;
   int serverCalls = 0;
@@ -548,8 +672,28 @@ class _FakeApi extends DokployApi {
   }
 
   @override
-  Future<dynamic> applicationMonitoring(String appName) async =>
-      applicationMonitoringPayload;
+  Future<dynamic> agentContainerMetrics({
+    required String serviceId,
+    required String appName,
+    String? serverId,
+  }) async {
+    agentRequest = [serviceId, appName, serverId];
+    if (agentFailure case final failure?) throw failure;
+    if (agentContainerPayload == null) {
+      throw const DokployFailure(
+        kind: DokployFailureKind.notFound,
+        operation: 'agent metrics',
+        message: 'Not found',
+      );
+    }
+    return agentContainerPayload;
+  }
+
+  @override
+  Future<dynamic> applicationMonitoring(String appName) async {
+    legacyMonitoringCalls++;
+    return applicationMonitoringPayload;
+  }
 
   @override
   Future<dynamic> deploymentsCentralized() async {
@@ -609,11 +753,7 @@ const _projectFixture = <dynamic>[
           },
         ],
         'compose': [
-          {
-            'composeId': 'compose-1',
-            'name': 'plex',
-            'composeStatus': 'done',
-          },
+          {'composeId': 'compose-1', 'name': 'plex', 'composeStatus': 'done'},
           {
             'composeId': 'compose-2',
             'name': 'jellyfin',

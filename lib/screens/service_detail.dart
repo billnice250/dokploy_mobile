@@ -65,7 +65,9 @@ class _ServiceDetailState extends ConsumerState<ServiceDetailScreen> {
     final liveMetrics =
         ref.watch(liveServiceMetricsProvider(detailedService)).valueOrNull;
     final metricsUpdatedAt = liveMetrics?.metricsUpdatedAt;
+    // Historical agent samples have no live container runtime status.
     final hasFreshRuntimeSample = liveMetrics?.metricsAvailable == true &&
+        liveMetrics?.networkMetricsAreRates != true &&
         metricsUpdatedAt != null &&
         DateTime.now().difference(metricsUpdatedAt).abs() <
             const Duration(seconds: 7);
@@ -86,6 +88,7 @@ class _ServiceDetailState extends ConsumerState<ServiceDetailScreen> {
             memoryMb: liveMetrics.memoryMb,
             networkReceivedMb: liveMetrics.networkReceivedMb,
             networkSentMb: liveMetrics.networkSentMb,
+            networkMetricsAreRates: liveMetrics.networkMetricsAreRates,
             metricsAvailable: liveMetrics.metricsAvailable,
             metricsUpdatedAt: liveMetrics.metricsUpdatedAt,
           );
@@ -102,100 +105,114 @@ class _ServiceDetailState extends ConsumerState<ServiceDetailScreen> {
     final domains = service.domainLinks.isNotEmpty
         ? service.domainLinks
         : [if (fallbackDomain != null) fallbackDomain];
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(service.name),
-        actions: [
-          IconButton(
-            onPressed: () => _showActions(
-              context,
-              service,
-              container: selectedContainer,
-              lifecycleAvailable: lifecycleAvailable,
-            ),
-            icon: const Icon(Icons.more_vert),
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-            child: Row(
-              children: [
-                StatusDot(service.status),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    statusLabel(service.status),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: statusColor(service.status)),
+    return DefaultTabController(
+      length: 4,
+      initialIndex: tab,
+      child: Scaffold(
+        appBar: AppBar(
+          titleSpacing: 0,
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(service.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+              Row(
+                children: [
+                  StatusDot(service.status),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      statusLabel(service.status),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: statusColor(service.status),
+                        fontSize: 12,
+                      ),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                FilledButton.tonalIcon(
-                  onPressed: lifecycleAvailable
-                      ? () => _runAction(
-                            context,
-                            'Redeploy',
-                            service,
-                            () =>
-                                ref.read(repositoryProvider).redeploy(service),
-                          )
-                      : null,
-                  icon: const Icon(Icons.rocket_launch_outlined),
-                  label: const Text('Redeploy'),
-                ),
-              ],
-            ),
-          ),
-          if (domains.isNotEmpty) _ServiceDomains(domains: domains),
-          NavigationBar(
-            height: 64,
-            selectedIndex: tab,
-            onDestinationSelected: (index) => setState(() => tab = index),
-            destinations: const [
-              NavigationDestination(
-                icon: Icon(Icons.dashboard_outlined),
-                label: 'Overview',
+                ],
               ),
-              NavigationDestination(icon: Icon(Icons.subject), label: 'Logs'),
-              NavigationDestination(
-                  icon: Icon(Icons.history), label: 'Deploys'),
-              NavigationDestination(icon: Icon(Icons.tune), label: 'Config'),
             ],
           ),
-          _ContainerSelector(
-            containers: containers,
-            selected: selectedContainer,
-            loading: containerRequest.isLoading,
-            onSelected: (value) => setState(
-              () => _selectedContainerKey = _containerKey(value),
+          actions: [
+            FilledButton.tonal(
+              style: FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                textStyle: const TextStyle(fontSize: 12),
+              ),
+              onPressed: lifecycleAvailable
+                  ? () => _runAction(
+                        context,
+                        'Redeploy',
+                        service,
+                        () => ref.read(repositoryProvider).redeploy(service),
+                      )
+                  : null,
+              child: const Text('Redeploy'),
             ),
+            IconButton(
+              tooltip: 'Service actions',
+              onPressed: () => _showActions(
+                context,
+                service,
+                container: selectedContainer,
+                lifecycleAvailable: lifecycleAvailable,
+              ),
+              icon: const Icon(Icons.more_vert),
+            ),
+          ],
+          bottom: TabBar(
+            onTap: (index) => setState(() => tab = index),
+            labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+            labelStyle: const TextStyle(fontSize: 12),
+            tabs: const [
+              Tab(text: 'Overview'),
+              Tab(text: 'Logs'),
+              Tab(text: 'Deployments'),
+              Tab(text: 'Settings'),
+            ],
           ),
-          Expanded(
-            child: switch (tab) {
-              0 => _Overview(
-                  service,
-                  loading: detail.isLoading,
-                  error: detail.hasError,
-                  onRefresh: () =>
-                      ref.invalidate(serviceDetailProvider(listedService)),
+        ),
+        body: Column(
+          children: [
+            if (tab == 0 && domains.isNotEmpty)
+              _ServiceDomains(domains: domains),
+            if (tab == 0 || tab == 1)
+              _ContainerSelector(
+                containers: containers,
+                selected: selectedContainer,
+                loading: containerRequest.isLoading,
+                onSelected: (value) => setState(
+                  () => _selectedContainerKey = _containerKey(value),
                 ),
-              1 => _Logs(service: service, container: selectedContainer),
-              2 => _Deploys(serviceId: service.id),
-              _ => _Config(service),
-            },
-          ),
-        ],
+              ),
+            Expanded(
+              child: switch (tab) {
+                0 => _Overview(
+                    service,
+                    loading: detail.isLoading,
+                    error: detail.hasError,
+                    onRefresh: () =>
+                        ref.invalidate(serviceDetailProvider(listedService)),
+                  ),
+                1 => _Logs(service: service, container: selectedContainer),
+                2 => _Deploys(serviceId: service.id),
+                _ => _Config(service),
+              },
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  void _showActions(BuildContext context, ServiceModel service,
-      {required bool lifecycleAvailable,
-      required ContainerInstance? container}) {
+  void _showActions(
+    BuildContext context,
+    ServiceModel service, {
+    required bool lifecycleAvailable,
+    required ContainerInstance? container,
+  }) {
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -258,8 +275,9 @@ class _ServiceDetailState extends ConsumerState<ServiceDetailScreen> {
               enabled: service.kind == ServiceKind.compose,
               leading: const Icon(Icons.preview_outlined),
               title: const Text('Preview Compose'),
-              subtitle:
-                  const Text('Inspect the rendered Compose configuration'),
+              subtitle: const Text(
+                'Inspect the rendered Compose configuration',
+              ),
               onTap: service.kind == ServiceKind.compose
                   ? () {
                       Navigator.pop(sheetContext);
@@ -272,9 +290,11 @@ class _ServiceDetailState extends ConsumerState<ServiceDetailScreen> {
               enabled: container?.running == true,
               leading: const Icon(Icons.terminal),
               title: const Text('Open shell'),
-              subtitle: Text(container?.running == true
-                  ? 'Open a shell in ${container!.name}'
-                  : 'Start a running container to open its shell'),
+              subtitle: Text(
+                container?.running == true
+                    ? 'Open a shell in ${container!.name}'
+                    : 'Start a running container to open its shell',
+              ),
               onTap: container?.running == true
                   ? () {
                       Navigator.pop(sheetContext);
@@ -338,7 +358,8 @@ class _ServiceDetailState extends ConsumerState<ServiceDetailScreen> {
       builder: (dialogContext) => AlertDialog(
         title: Text('Stop ${service.name}?'),
         content: const Text(
-            'The service will be unavailable until it is started again.'),
+          'The service will be unavailable until it is started again.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -432,8 +453,10 @@ class _Overview extends StatelessWidget {
     final hasMetrics = service.metricsAvailable;
     final updatedAt = service.metricsUpdatedAt;
     final stale = updatedAt != null &&
-        DateTime.now().difference(updatedAt.toLocal()) >
-            const Duration(minutes: 5);
+        DateTime.now().difference(updatedAt.toLocal()).abs() >
+            (service.networkMetricsAreRates
+                ? const Duration(seconds: 120)
+                : const Duration(minutes: 5));
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -490,16 +513,22 @@ class _Overview extends StatelessWidget {
               icon: Icons.storage,
             ),
             MetricCard(
-              label: 'Received',
+              label: service.networkMetricsAreRates ? 'Network in' : 'Received',
               value: hasMetrics
-                  ? _formatMegabytes(service.networkReceivedMb)
+                  ? _formatNetwork(
+                      service.networkReceivedMb,
+                      service.networkMetricsAreRates,
+                    )
                   : valueUnavailable,
               icon: Icons.south,
             ),
             MetricCard(
-              label: 'Sent',
+              label: service.networkMetricsAreRates ? 'Network out' : 'Sent',
               value: hasMetrics
-                  ? _formatMegabytes(service.networkSentMb)
+                  ? _formatNetwork(
+                      service.networkSentMb,
+                      service.networkMetricsAreRates,
+                    )
                   : valueUnavailable,
               icon: Icons.north,
             ),
@@ -510,11 +539,14 @@ class _Overview extends StatelessWidget {
           child: Column(
             children: [
               ListTile(
-                  title: const Text('Type'), trailing: Text(service.kind.name)),
+                title: const Text('Type'),
+                trailing: Text(service.kind.name),
+              ),
               ListTile(
                 title: const Text('Image'),
                 subtitle: Text(
-                    service.image.isEmpty ? 'Not reported' : service.image),
+                  service.image.isEmpty ? 'Not reported' : service.image,
+                ),
               ),
             ],
           ),
@@ -538,8 +570,9 @@ class _ServiceDomains extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
-        subtitle:
-            Text(domains.length == 1 ? 'Domain' : '${domains.length} domains'),
+        subtitle: Text(
+          domains.length == 1 ? 'Domain' : '${domains.length} domains',
+        ),
         trailing: const Icon(Icons.chevron_right),
         onTap: () => showModalBottomSheet<void>(
           context: context,
@@ -551,9 +584,11 @@ class _ServiceDomains extends StatelessWidget {
               for (final domain in domains)
                 ListTile(
                   title: Text(domain.url?.toString() ?? domain.label),
-                  leading: Icon(domain.url == null
-                      ? Icons.language_outlined
-                      : Icons.open_in_new),
+                  leading: Icon(
+                    domain.url == null
+                        ? Icons.language_outlined
+                        : Icons.open_in_new,
+                  ),
                   onTap: domain.url == null
                       ? null
                       : () async {
@@ -567,16 +602,20 @@ class _ServiceDomains extends StatelessWidget {
                             // Fall through to the same error notice.
                           }
                           if (!opened && context.mounted) {
-                            DployGoNotice.show(context,
-                                message: 'Could not open this domain.',
-                                tone: DployGoNoticeTone.error);
+                            DployGoNotice.show(
+                              context,
+                              message: 'Could not open this domain.',
+                              tone: DployGoNoticeTone.error,
+                            );
                           }
                         },
                   trailing: IconButton(
                     tooltip: 'Copy domain',
                     onPressed: () async {
-                      await Clipboard.setData(ClipboardData(
-                          text: domain.url?.toString() ?? domain.label));
+                      await Clipboard.setData(
+                        ClipboardData(
+                            text: domain.url?.toString() ?? domain.label),
+                      );
                       if (context.mounted) {
                         DployGoNotice.show(context, message: 'Domain copied.');
                       }
@@ -589,6 +628,9 @@ class _ServiceDomains extends StatelessWidget {
         ),
       );
 }
+
+String _formatNetwork(double value, bool rate) =>
+    rate ? '${value.toStringAsFixed(2)} MB/s' : _formatMegabytes(value);
 
 String _formatMegabytes(double value) {
   if (value >= 1024) return '${(value / 1024).toStringAsFixed(2)} GB';
@@ -734,11 +776,9 @@ class _LogsState extends ConsumerState<_Logs> {
       request = _load();
     } else {
       request = null;
-      liveRequest = ref.read(repositoryProvider).watchContainerLogs(
-            widget.service,
-            container,
-            tail: tail,
-          );
+      liveRequest = ref
+          .read(repositoryProvider)
+          .watchContainerLogs(widget.service, container, tail: tail);
     }
   }
 
@@ -943,9 +983,9 @@ class _Deploys extends ConsumerWidget {
             child: ListTile(
               onTap: () => context.push('/deployment/${deployment.id}'),
               leading: StatusDot(deployment.status),
-              title: Text(deployment.commit.isEmpty
-                  ? deployment.id
-                  : deployment.commit),
+              title: Text(
+                deployment.commit.isEmpty ? deployment.id : deployment.commit,
+              ),
               subtitle: Text('${deployment.branch} • ${deployment.message}'),
               trailing: const Icon(Icons.chevron_right),
             ),
@@ -1069,12 +1109,17 @@ class _ConfigState extends ConsumerState<_Config> {
 
   String _settingLabel(String key) => key
       .replaceAllMapped(
-          RegExp(r'([a-z0-9])([A-Z])'), (match) => '${match[1]} ${match[2]}')
+        RegExp(r'([a-z0-9])([A-Z])'),
+        (match) => '${match[1]} ${match[2]}',
+      )
       .replaceAll('_', ' ')
       .trim()
       .split(' ')
-      .map((word) =>
-          word.isEmpty ? word : '${word[0].toUpperCase()}${word.substring(1)}')
+      .map(
+        (word) => word.isEmpty
+            ? word
+            : '${word[0].toUpperCase()}${word.substring(1)}',
+      )
       .join(' ');
 
   Widget _networkSettingsCard() => Card(
@@ -1263,10 +1308,7 @@ class _ConfigState extends ConsumerState<_Config> {
         continue;
       }
       _rows.add(
-        _EnvironmentRow(
-          key: key,
-          value: line.substring(separator + 1),
-        ),
+        _EnvironmentRow(key: key, value: line.substring(separator + 1)),
       );
     }
     _originalEnvironment = _serializeEnvironment();
@@ -1436,9 +1478,8 @@ class _ConfigState extends ConsumerState<_Config> {
                         ),
                       ),
                     OutlinedButton.icon(
-                      onPressed: () => setState(
-                        () => _rows.add(_EnvironmentRow()),
-                      ),
+                      onPressed: () =>
+                          setState(() => _rows.add(_EnvironmentRow())),
                       icon: const Icon(Icons.add),
                       label: const Text('Add variable'),
                     ),
@@ -1492,9 +1533,8 @@ class _ConfigState extends ConsumerState<_Config> {
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: DokployTheme.warning.withValues(alpha: .12),
-          border: Border.all(
-            color: DokployTheme.warning.withValues(alpha: .55),
-          ),
+          border:
+              Border.all(color: DokployTheme.warning.withValues(alpha: .55)),
           borderRadius: BorderRadius.circular(12),
           boxShadow: [
             BoxShadow(
@@ -1506,10 +1546,7 @@ class _ConfigState extends ConsumerState<_Config> {
         ),
         child: const Row(
           children: [
-            Icon(
-              Icons.warning_amber_rounded,
-              color: DokployTheme.warning,
-            ),
+            Icon(Icons.warning_amber_rounded, color: DokployTheme.warning),
             SizedBox(width: 10),
             Expanded(
               child: Text(
@@ -1563,7 +1600,12 @@ class _ConfigState extends ConsumerState<_Config> {
               if (constraints.maxWidth < 480) {
                 return Column(
                   children: [
-                    Row(children: [Expanded(child: keyField), remove]),
+                    Row(
+                      children: [
+                        Expanded(child: keyField),
+                        remove,
+                      ],
+                    ),
                     const SizedBox(height: 9),
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
