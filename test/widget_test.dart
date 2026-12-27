@@ -19,9 +19,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   testWidgets('demo command center renders', (tester) async {
-    await tester.pumpWidget(
-      const ProviderScope(child: DokployMobileApp()),
-    );
+    await tester.pumpWidget(const ProviderScope(child: DokployMobileApp()));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
@@ -32,8 +30,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('settings shows API compatibility and author links',
-      (tester) async {
+  testWidgets('settings shows API compatibility and author links', (
+    tester,
+  ) async {
     PackageInfo.setMockInitialValues(
       appName: 'DployGo',
       packageName: 'it.billnice.apps.dokploy',
@@ -45,9 +44,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [
-          instancesProvider.overrideWith((ref) async => const []),
-        ],
+        overrides: [instancesProvider.overrideWith((ref) async => const [])],
         child: const MaterialApp(home: SettingsScreen()),
       ),
     );
@@ -65,7 +62,9 @@ void main() {
     expect(find.text('Dokploy API key setup'), findsOneWidget);
     expect(find.textContaining('API/CLI Keys'), findsOneWidget);
     expect(
-        find.textContaining('Treat the key like a password'), findsOneWidget);
+      find.textContaining('Treat the key like a password'),
+      findsOneWidget,
+    );
     await tester.tap(find.byTooltip('Close guide'));
     await tester.pumpAndSettle();
 
@@ -74,7 +73,7 @@ void main() {
       400,
       scrollable: find.byType(Scrollable),
     );
-    expect(find.textContaining('Dokploy v0.30.0'), findsOneWidget);
+    expect(find.textContaining('Dokploy v0.32.0'), findsOneWidget);
 
     await tester.scrollUntilVisible(
       find.text('Bill Nice — Blog & portfolio'),
@@ -98,9 +97,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [
-          instancesProvider.overrideWith((ref) async => const []),
-        ],
+        overrides: [instancesProvider.overrideWith((ref) async => const [])],
         child: const MaterialApp(home: SettingsScreen()),
       ),
     );
@@ -115,17 +112,16 @@ void main() {
     expect(find.byTooltip('Cancel adding instance'), findsNothing);
   });
 
-  testWidgets('instance change during connection-sheet dismissal is safe',
-      (tester) async {
+  testWidgets('instance change during connection-sheet dismissal is safe', (
+    tester,
+  ) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     addTearDown(() => router.go('/'));
     router.go('/settings');
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [
-          instancesProvider.overrideWith((ref) async => const []),
-        ],
+        overrides: [instancesProvider.overrideWith((ref) async => const [])],
         child: const DokployMobileApp(),
       ),
     );
@@ -150,8 +146,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('test and save closes safely before activating the instance',
-      (tester) async {
+  testWidgets('test and save closes safely before activating the instance', (
+    tester,
+  ) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     addTearDown(() => router.go('/'));
@@ -191,8 +188,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('unavailable server metrics fit on a compact phone',
-      (tester) async {
+  testWidgets('unavailable server metrics fit on a compact phone', (
+    tester,
+  ) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
@@ -223,9 +221,7 @@ void main() {
       router.go('/');
       tester.binding.setSurfaceSize(null);
     });
-    await tester.pumpWidget(
-      const ProviderScope(child: DokployMobileApp()),
-    );
+    await tester.pumpWidget(const ProviderScope(child: DokployMobileApp()));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
@@ -236,23 +232,23 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('can leave Servers through the animated navigation bar',
-      (tester) async {
+  testWidgets('can leave Servers through the animated navigation bar', (
+    tester,
+  ) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     router.go('/servers');
     addTearDown(() {
       router.go('/');
       tester.binding.setSurfaceSize(null);
     });
-    await tester.pumpWidget(
-      const ProviderScope(child: DokployMobileApp()),
-    );
+    await tester.pumpWidget(const ProviderScope(child: DokployMobileApp()));
     await tester.pumpAndSettle();
 
     expect(
       tester
           .widget<AnimatedAlign>(
-              find.byKey(const ValueKey('liquid-nav-indicator')))
+            find.byKey(const ValueKey('liquid-nav-indicator')),
+          )
           .alignment,
       Alignment.centerRight,
     );
@@ -264,29 +260,33 @@ void main() {
     expect(
       tester
           .widget<AnimatedAlign>(
-              find.byKey(const ValueKey('liquid-nav-indicator')))
+            find.byKey(const ValueKey('liquid-nav-indicator')),
+          )
           .alignment,
       Alignment.centerLeft,
     );
     expect(
       tester
           .widget<AnimatedOpacity>(
-              find.byKey(const ValueKey('branch-opacity-0')))
+            find.byKey(const ValueKey('branch-opacity-0')),
+          )
           .opacity,
       1,
     );
     expect(
       tester
           .widget<AnimatedOpacity>(
-              find.byKey(const ValueKey('branch-opacity-3')))
+            find.byKey(const ValueKey('branch-opacity-3')),
+          )
           .opacity,
       0,
     );
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('appearance control switches and persists the app theme',
-      (tester) async {
+  testWidgets('appearance control switches and persists the app theme', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({});
     await tester.binding.setSurfaceSize(const Size(390, 844));
     router.go('/settings');
@@ -294,9 +294,7 @@ void main() {
       router.go('/');
       tester.binding.setSurfaceSize(null);
     });
-    await tester.pumpWidget(
-      const ProviderScope(child: DokployMobileApp()),
-    );
+    await tester.pumpWidget(const ProviderScope(child: DokployMobileApp()));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Light'));
@@ -316,8 +314,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('unconfigured real server offers monitoring and cleanup',
-      (tester) async {
+  testWidgets('unconfigured real server offers monitoring and cleanup', (
+    tester,
+  ) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     router.go('/servers');
     addTearDown(() {
@@ -348,35 +347,50 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('domain links are visible above the service tabs on a phone',
-      (tester) async {
-    await tester.binding.setSurfaceSize(const Size(320, 700));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(ProviderScope(
-      overrides: [
-        repositoryProvider.overrideWith((ref) => _MetricRepository()),
-        serviceDetailProvider.overrideWith(
-            (ref, service) async => service.copyWith(domainLinks: [
+  testWidgets(
+    'domain links are visible below the compact service tabs on a phone',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 700));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            repositoryProvider.overrideWith((ref) => _MetricRepository()),
+            serviceDetailProvider.overrideWith(
+              (ref, service) async => service.copyWith(
+                domainLinks: [
                   ServiceDomain.fromRoute(
-                      host: 'app.example.com', path: '/api', https: true)!,
+                    host: 'app.example.com',
+                    path: '/api',
+                    https: true,
+                  )!,
                   ServiceDomain.fromRoute(host: 'private.example.com')!,
-                ])),
-      ],
-      child: const MaterialApp(home: ServiceDetailScreen(serviceId: 'ollama')),
-    ));
-    await tester.pumpAndSettle();
-    expect(find.text('2 domains'), findsOneWidget);
-    expect(tester.getTopLeft(find.text('app.example.com/api')).dy,
-        lessThan(tester.getTopLeft(find.text('Overview')).dy));
-    await tester.tap(find.text('app.example.com/api'));
-    await tester.pumpAndSettle();
-    expect(find.text('https://app.example.com/api'), findsOneWidget);
-    expect(find.text('private.example.com'), findsOneWidget);
-    expect(find.byTooltip('Copy domain'), findsNWidgets(2));
-  });
+                ],
+              ),
+            ),
+          ],
+          child: const MaterialApp(
+            home: ServiceDetailScreen(serviceId: 'ollama'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('2 domains'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('app.example.com/api')).dy,
+        greaterThan(tester.getTopLeft(find.text('Overview')).dy),
+      );
+      await tester.tap(find.text('app.example.com/api'));
+      await tester.pumpAndSettle();
+      expect(find.text('https://app.example.com/api'), findsOneWidget);
+      expect(find.text('private.example.com'), findsOneWidget);
+      expect(find.byTooltip('Copy domain'), findsNWidgets(2));
+    },
+  );
 
-  testWidgets('service detail renders container units and runtime metadata',
-      (tester) async {
+  testWidgets('service detail renders container units and runtime metadata', (
+    tester,
+  ) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
@@ -402,8 +416,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('fresh container metrics replace a stale stopped status',
-      (tester) async {
+  testWidgets('fresh container metrics replace a stale stopped status', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -420,8 +435,36 @@ void main() {
     expect(find.text('Stopped'), findsNothing);
   });
 
-  testWidgets('sensitive service mutation requires biometric confirmation',
-      (tester) async {
+  testWidgets('agent rate samples never replace runtime status', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          repositoryProvider.overrideWith((ref) => _AgentRatesRepository()),
+        ],
+        child: const MaterialApp(
+          home: ServiceDetailScreen(serviceId: 'ollama'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Stopped'), findsOneWidget);
+    expect(find.text('Healthy'), findsNothing);
+    expect(find.text('Network in'), findsOneWidget);
+    expect(find.text('1.50 MB/s'), findsOneWidget);
+    expect(find.text('Network out'), findsOneWidget);
+    expect(find.text('0.25 MB/s'), findsOneWidget);
+    expect(find.text('The latest sample is stale'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('sensitive service mutation requires biometric confirmation', (
+    tester,
+  ) async {
     final repository = _SensitiveRepository();
     await tester.pumpWidget(
       ProviderScope(
@@ -446,8 +489,9 @@ void main() {
     expect(find.textContaining('Biometric confirmation'), findsOneWidget);
   });
 
-  testWidgets('confirmed mutation uses the DployGo feedback banner',
-      (tester) async {
+  testWidgets('confirmed mutation uses the DployGo feedback banner', (
+    tester,
+  ) async {
     final repository = _SensitiveRepository();
     await tester.pumpWidget(
       ProviderScope(
@@ -499,8 +543,9 @@ void main() {
     expect(find.text('Deploying'), findsNothing);
   });
 
-  testWidgets('environment uses editable key-value rows and change warning',
-      (tester) async {
+  testWidgets('environment uses editable key-value rows and change warning', (
+    tester,
+  ) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
@@ -518,7 +563,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Config'));
+    await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Reveal'));
     await tester.pumpAndSettle();
@@ -547,8 +592,9 @@ void main() {
     expect(find.text('Every variable needs a key.'), findsOneWidget);
   });
 
-  testWidgets('replica selector changes the live container log source',
-      (tester) async {
+  testWidgets('replica selector changes the live container log source', (
+    tester,
+  ) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
@@ -676,6 +722,23 @@ class _LiveStatusRepository extends MockDokployRepository {
           cpu: 12,
           metricsAvailable: true,
           metricsUpdatedAt: DateTime.now(),
+        ),
+      );
+}
+
+class _AgentRatesRepository extends _LiveStatusRepository {
+  @override
+  Stream<ServiceModel> watchServiceMetrics(ServiceModel service) =>
+      Stream.value(
+        service.copyWith(
+          status: HealthState.healthy,
+          metricsAvailable: true,
+          networkMetricsAreRates: true,
+          networkReceivedMb: 1.5,
+          networkSentMb: 0.25,
+          metricsUpdatedAt: DateTime.now().subtract(
+            const Duration(seconds: 30),
+          ),
         ),
       );
 }

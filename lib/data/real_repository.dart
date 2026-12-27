@@ -29,7 +29,9 @@ class RealDokployRepository implements DokployRepository {
     }
     return DokployUpdate(
       installed: installed,
-      latest: DokployVersion.parse(status is Map ? status['latestVersion'] : null),
+      latest: DokployVersion.parse(
+        status is Map ? status['latestVersion'] : null,
+      ),
       offered: status is Map && status['updateAvailable'] == true,
     );
   }
@@ -50,9 +52,10 @@ class RealDokployRepository implements DokployRepository {
     final raw = await api.serverDiagnostics(serverId: serverId);
     if (raw is! Map || raw['error'] != null) {
       throw const DokployFailure(
-          kind: DokployFailureKind.server,
-          operation: 'server health',
-          message: 'Server diagnostics are unavailable.');
+        kind: DokployFailureKind.server,
+        operation: 'server health',
+        message: 'Server diagnostics are unavailable.',
+      );
     }
     num? value(String group, String key) {
       final section = raw[group];
@@ -62,14 +65,15 @@ class RealDokployRepository implements DokployRepository {
     }
 
     return ServerDiagnostics(
-        cpuCount: value('resources', 'cpuCount'),
-        containers: value('containers', 'containerCount'),
-        services: value('containers', 'serviceCount'),
-        networks: value('dockerNetworks', 'count'),
-        memoryUsed: value('resources', 'memUsedBytes'),
-        memoryTotal: value('resources', 'memTotalBytes'),
-        diskUsed: value('disk', 'usedBytes'),
-        diskTotal: value('disk', 'totalBytes'));
+      cpuCount: value('resources', 'cpuCount'),
+      containers: value('containers', 'containerCount'),
+      services: value('containers', 'serviceCount'),
+      networks: value('dockerNetworks', 'count'),
+      memoryUsed: value('resources', 'memUsedBytes'),
+      memoryTotal: value('resources', 'memTotalBytes'),
+      diskUsed: value('disk', 'usedBytes'),
+      diskTotal: value('disk', 'totalBytes'),
+    );
   }
 
   @override
@@ -95,43 +99,51 @@ class RealDokployRepository implements DokployRepository {
     final raw = await api.serverContainers(serverId: serverId);
     if (raw == null) {
       throw const DokployFailure(
-          kind: DokployFailureKind.server,
-          operation: 'containers',
-          message: 'Container inventory is unavailable.');
+        kind: DokployFailureKind.server,
+        operation: 'containers',
+        message: 'Container inventory is unavailable.',
+      );
     }
     return _list(raw)
         .whereType<Map>()
-        .map((item) => ContainerInstance(
-              id: _s(item, ['containerId', 'Id', 'id']),
-              name: _s(item, ['name', 'Name'], 'Container'),
-              state: _s(item, ['state', 'State'], 'unknown'),
-              runType: 'native',
-              image: _s(item, ['image', 'Image']),
-              ports: _s(item, ['ports', 'Ports']),
-              status: _s(item, ['status', 'Status']),
-            ))
+        .map(
+          (item) => ContainerInstance(
+            id: _s(item, ['containerId', 'Id', 'id']),
+            name: _s(item, ['name', 'Name'], 'Container'),
+            state: _s(item, ['state', 'State'], 'unknown'),
+            runType: 'native',
+            image: _s(item, ['image', 'Image']),
+            ports: _s(item, ['ports', 'Ports']),
+            status: _s(item, ['status', 'Status']),
+          ),
+        )
         .where((item) => item.id.isNotEmpty)
         .toList();
   }
 
   @override
-  Future<void> containerAction(String id, ContainerAction action,
-          {String? serverId}) =>
+  Future<void> containerAction(
+    String id,
+    ContainerAction action, {
+    String? serverId,
+  }) =>
       api.containerAction(id, action, serverId: serverId);
 
   @override
-  Future<TerminalSession> openTerminal(
-          {String? serverId,
-          String? containerId,
-          String? serviceId,
-          String username = 'root',
-          int port = 22}) =>
+  Future<TerminalSession> openTerminal({
+    String? serverId,
+    String? containerId,
+    String? serviceId,
+    String username = 'root',
+    int port = 22,
+  }) =>
       api.openTerminal(
-          serverId: serverId,
-          containerId: containerId,
-          serviceId: serviceId,
-          username: username,
-          port: port);
+        serverId: serverId,
+        containerId: containerId,
+        serviceId: serviceId,
+        username: username,
+        port: port,
+      );
 
   @override
   Future<CapabilitySet> capabilities() =>
@@ -351,9 +363,9 @@ class RealDokployRepository implements DokployRepository {
   Future<List<DeploymentModel>> _loadDeployments() async {
     try {
       if (!(await capabilities()).deployments) return const [];
-      return _list(await api.deploymentsCentralized())
-          .whereType<Map>()
-          .map((m) {
+      return _list(await api.deploymentsCentralized()).whereType<Map>().map((
+        m,
+      ) {
         final startedAt = DateTime.tryParse(_s(m, ['startedAt']));
         final finishedAt = DateTime.tryParse(_s(m, ['finishedAt']));
         final duration = startedAt == null
@@ -364,11 +376,12 @@ class RealDokployRepository implements DokployRepository {
           service: _deploymentService(m),
           serviceId: _deploymentServiceId(m),
           applicationId: _s(
-              m,
-              ['applicationId'],
-              m['application'] is Map
-                  ? _s(m['application'] as Map, ['applicationId'])
-                  : ''),
+            m,
+            ['applicationId'],
+            m['application'] is Map
+                ? _s(m['application'] as Map, ['applicationId'])
+                : '',
+          ),
           status: _deploymentState(m['status']),
           createdAt: DateTime.tryParse(_s(m, ['createdAt'])) ?? DateTime.now(),
           startedAt: startedAt,
@@ -442,8 +455,10 @@ class RealDokployRepository implements DokployRepository {
     return _serverHealthFallback(base, serverId: base.id);
   }
 
-  Future<ServerModel> _agentOrHealth(ServerModel base,
-      {String? serverId}) async {
+  Future<ServerModel> _agentOrHealth(
+    ServerModel base, {
+    String? serverId,
+  }) async {
     try {
       final data = await api.agentMetrics(serverId: serverId);
       if (data is Map) {
@@ -505,7 +520,8 @@ class RealDokployRepository implements DokployRepository {
       if (raw is! Map || raw.isEmpty) return null;
       if (raw.containsKey('enabled') && !raw.containsKey('metricsConfig')) {
         return _agentOrHealth(
-            local.copyWith(monitoringConfigured: raw['enabled'] == true));
+          local.copyWith(monitoringConfigured: raw['enabled'] == true),
+        );
       }
       final config = _mapAt(_mapAt(raw, 'metricsConfig'), 'server');
       final token = _s(config, ['token']);
@@ -525,8 +541,12 @@ class RealDokployRepository implements DokployRepository {
       final free = await _freeHostMetrics(base);
       if (free.metricsAvailable) return free;
       if (token.isNotEmpty && raw['enabledFeatures'] != false) {
-        final url =
-            Uri(scheme: 'http', host: host, port: port, path: '/metrics');
+        final url = Uri(
+          scheme: 'http',
+          host: host,
+          port: port,
+          path: '/metrics',
+        );
         final monitored = await _loadServerMetrics(
           base.copyWith(monitoringConfigured: true),
           url.toString(),
@@ -594,14 +614,17 @@ class RealDokployRepository implements DokployRepository {
       final metric = values.last;
       return base.copyWith(
         cpu: _metricNumber(metric, ['cpu', 'CPU', 'cpuUsage']),
-        memory: _metricNumber(
-          metric,
-          ['memUsed', 'memory', 'memoryUsed', 'memoryUsedPercentage'],
-        ),
-        disk: _metricNumber(
-          metric,
-          ['diskUsed', 'diskUsage', 'diskUsedPercentage'],
-        ),
+        memory: _metricNumber(metric, [
+          'memUsed',
+          'memory',
+          'memoryUsed',
+          'memoryUsedPercentage',
+        ]),
+        disk: _metricNumber(metric, [
+          'diskUsed',
+          'diskUsage',
+          'diskUsedPercentage',
+        ]),
         metricsAvailable: true,
         monitoringConfigured: true,
         uptimeSeconds: _metricNumber(metric, ['uptime']).round(),
@@ -633,8 +656,9 @@ class RealDokployRepository implements DokployRepository {
           if (values.isNotEmpty) return values;
         }
       }
-      if (data.keys.any((key) =>
-          const ['cpu', 'CPU', 'memUsed', 'diskUsed'].contains('$key'))) {
+      if (data.keys.any(
+        (key) => const ['cpu', 'CPU', 'memUsed', 'diskUsed'].contains('$key'),
+      )) {
         return [data];
       }
     }
@@ -666,10 +690,7 @@ class RealDokployRepository implements DokployRepository {
       },
       'containers': {
         'refreshRate': 60,
-        'services': {
-          'include': <String>[],
-          'exclude': <String>[],
-        },
+        'services': {'include': <String>[], 'exclude': <String>[]},
       },
     };
     if (serverId == null) {
@@ -857,7 +878,10 @@ class RealDokployRepository implements DokployRepository {
   Future<String> composePreview(ServiceModel service) async {
     if (service.kind != ServiceKind.compose) {
       throw ArgumentError.value(
-          service.kind, 'service.kind', 'Must be Compose');
+        service.kind,
+        'service.kind',
+        'Must be Compose',
+      );
     }
     final raw = await api.convertedCompose(service.id);
     if (raw is String) return raw;
@@ -884,8 +908,12 @@ class RealDokployRepository implements DokployRepository {
       final key = '${entry.key}';
       final normalized = key.toLowerCase();
       if (normalized.contains('network') ||
-          const {'ipam', 'ipv4address', 'ipv6address', 'attachable'}
-              .contains(normalized)) {
+          const {
+            'ipam',
+            'ipv4address',
+            'ipv6address',
+            'attachable',
+          }.contains(normalized)) {
         settings[key] = entry.value;
       }
     }
@@ -930,6 +958,17 @@ class RealDokployRepository implements DokployRepository {
 
   Future<ServiceModel> _applicationWithMonitoring(ServiceModel service) async {
     try {
+      return await _agentApplicationMetrics(service);
+    } on DokployFailure catch (failure) {
+      // Only a genuinely absent endpoint indicates an older Dokploy API.
+      // Never use a different endpoint to work around denied permissions.
+      if (failure.kind != DokployFailureKind.notFound &&
+          failure.kind != DokployFailureKind.unsupportedFeature) {
+        if (_isUnavailableCapability(failure)) return service;
+        rethrow;
+      }
+    }
+    try {
       final raw = await api.applicationMonitoring(service.appName);
       if (raw is! Map) return service;
       final cpu = _latestMonitoringValue(raw, 'cpu');
@@ -948,6 +987,7 @@ class RealDokployRepository implements DokployRepository {
         memoryMb: _toMegabytes(memoryValue['used']),
         networkReceivedMb: _toMegabytes(networkValue['inputMb']),
         networkSentMb: _toMegabytes(networkValue['outputMb']),
+        networkMetricsAreRates: false,
         metricsAvailable: hasMetrics,
         metricsUpdatedAt: timestamps.isEmpty
             ? null
@@ -957,6 +997,59 @@ class RealDokployRepository implements DokployRepository {
       if (_isUnavailableCapability(failure)) return service;
       rethrow;
     }
+  }
+
+  Future<ServiceModel> _agentApplicationMetrics(ServiceModel service) async {
+    final raw = await api.agentContainerMetrics(
+      serviceId: service.id,
+      appName: service.appName,
+      serverId: service.serverId.isEmpty ? null : service.serverId,
+    );
+    final points = raw is Map && raw['enabled'] == true ? raw['points'] : null;
+    Map? latest;
+    int? latestTime;
+    if (points is List) {
+      for (final point in points.whereType<Map>()) {
+        final timestamp = point['timestamp'];
+        if (timestamp is! num ||
+            !timestamp.isFinite ||
+            timestamp <= 0 ||
+            timestamp > 8640000000000000) continue;
+        final time = timestamp.toInt();
+        if (latestTime == null || time >= latestTime) {
+          latest = point;
+          latestTime = time;
+        }
+      }
+    }
+    if (latest == null || latestTime == null) {
+      return service.copyWith(
+        metricsAvailable: false,
+        networkMetricsAreRates: true,
+      );
+    }
+    double? nonNegative(Object? value) =>
+        value is num && value.isFinite && value >= 0 ? value.toDouble() : null;
+    final cpu = nonNegative(latest['cpu']);
+    final memory = nonNegative(latest['memUsed']);
+    final received = nonNegative(latest['netRx']);
+    final sent = nonNegative(latest['netTx']);
+    const bytesPerMb = 1024 * 1024;
+    return service.copyWith(
+      // Agent observations are historical; never infer a running service
+      // status from them.
+      cpu: cpu ?? 0,
+      memoryMb: (memory ?? 0) / bytesPerMb,
+      networkReceivedMb: (received ?? 0) / bytesPerMb,
+      networkSentMb: (sent ?? 0) / bytesPerMb,
+      networkMetricsAreRates: true,
+      metricsAvailable:
+          cpu != null && memory != null && received != null && sent != null,
+      metricsUpdatedAt: DateTime.fromMillisecondsSinceEpoch(
+        latestTime,
+        isUtc: true,
+      ),
+    );
   }
 
   Map _latestMonitoringValue(Map raw, String key) {
@@ -1039,10 +1132,14 @@ class RealDokployRepository implements DokployRepository {
       }
     }
     return _s(
-      deployment,
-      ['applicationName', 'composeName', 'name', 'title'],
-      'Deployment',
-    );
+        deployment,
+        [
+          'applicationName',
+          'composeName',
+          'name',
+          'title',
+        ],
+        'Deployment');
   }
 
   String _deploymentServiceId(Map deployment) {
@@ -1075,20 +1172,20 @@ class RealDokployRepository implements DokployRepository {
     final ds = results[1] as List<DeploymentModel>;
     final ps = results[2] as List<ProjectModel>;
     return DashboardSnapshot(
-        running: ss.where((x) => x.status == HealthState.healthy).length,
-        stopped: ss.where((x) => x.status == HealthState.stopped).length,
-        failed: ss.where((x) => x.status == HealthState.failed).length,
-        projects: ps,
-        deployments: ds.take(5).toList(),
-        // Server inventory and metrics load progressively through their own
-        // provider, so a slow monitor cannot block the first dashboard paint.
-        servers: const [],
-        attention: [
-          if (!caps.servers)
-            'Server inventory is unavailable for this API token',
-          if (ss.any((x) => x.status == HealthState.failed))
-            '${ss.where((x) => x.status == HealthState.failed).length} service(s) need attention'
-        ]);
+      running: ss.where((x) => x.status == HealthState.healthy).length,
+      stopped: ss.where((x) => x.status == HealthState.stopped).length,
+      failed: ss.where((x) => x.status == HealthState.failed).length,
+      projects: ps,
+      deployments: ds.take(5).toList(),
+      // Server inventory and metrics load progressively through their own
+      // provider, so a slow monitor cannot block the first dashboard paint.
+      servers: const [],
+      attention: [
+        if (!caps.servers) 'Server inventory is unavailable for this API token',
+        if (ss.any((x) => x.status == HealthState.failed))
+          '${ss.where((x) => x.status == HealthState.failed).length} service(s) need attention',
+      ],
+    );
   }
 
   @override
@@ -1153,10 +1250,7 @@ class RealDokployRepository implements DokployRepository {
       }
     }
 
-    final groups = await Future.wait([
-      load(swarm: false),
-      load(swarm: true),
-    ]);
+    final groups = await Future.wait([load(swarm: false), load(swarm: true)]);
     final unique = <String, ContainerInstance>{};
     for (final item in groups.expand((group) => group)) {
       unique['${item.runType}:${item.id}'] = item;
@@ -1198,8 +1292,10 @@ class RealDokployRepository implements DokployRepository {
   }
 
   @override
-  Future<List<String>> deploymentLogs(String deploymentId,
-      {int tail = 500}) async {
+  Future<List<String>> deploymentLogs(
+    String deploymentId, {
+    int tail = 500,
+  }) async {
     if (!(await capabilities()).deployments) {
       throw _unsupported('deployment.readLogs');
     }
@@ -1220,7 +1316,11 @@ class RealDokployRepository implements DokployRepository {
     if (s.kind == ServiceKind.compose) return api.startCompose(s.id);
     if (s.kind == ServiceKind.application) return api.startApplication(s.id);
     return api.databaseAction(
-        _resourceName(s.kind), 'start', _idKey(s.kind), s.id);
+      _resourceName(s.kind),
+      'start',
+      _idKey(s.kind),
+      s.id,
+    );
   }
 
   @override
@@ -1229,7 +1329,11 @@ class RealDokployRepository implements DokployRepository {
     if (s.kind == ServiceKind.compose) return api.stopCompose(s.id);
     if (s.kind == ServiceKind.application) return api.stopApplication(s.id);
     return api.databaseAction(
-        _resourceName(s.kind), 'stop', _idKey(s.kind), s.id);
+      _resourceName(s.kind),
+      'stop',
+      _idKey(s.kind),
+      s.id,
+    );
   }
 
   @override
@@ -1244,7 +1348,11 @@ class RealDokployRepository implements DokployRepository {
     if (s.kind == ServiceKind.compose) return api.deployCompose(s.id);
     if (s.kind == ServiceKind.application) return api.redeployApplication(s.id);
     return api.databaseAction(
-        _resourceName(s.kind), 'deploy', _idKey(s.kind), s.id);
+      _resourceName(s.kind),
+      'deploy',
+      _idKey(s.kind),
+      s.id,
+    );
   }
 
   @override
@@ -1289,7 +1397,9 @@ class RealDokployRepository implements DokployRepository {
 
   @override
   Future<DeploymentRollback?> rollbackTarget(
-      String applicationId, String failedDeploymentId) async {
+    String applicationId,
+    String failedDeploymentId,
+  ) async {
     final caps = await capabilities();
     if (applicationId.isEmpty ||
         failedDeploymentId.isEmpty ||
@@ -1300,7 +1410,8 @@ class RealDokployRepository implements DokployRepository {
     final history = _list(await api.applicationRollbackHistory(applicationId));
     if (history.isEmpty || history.first is! Map) return null;
     if (history.whereType<Map>().any(
-        (row) => _deploymentState(row['status']) == HealthState.deploying)) {
+          (row) => _deploymentState(row['status']) == HealthState.deploying,
+        )) {
       return null;
     }
     final failed = history.first as Map;
@@ -1356,8 +1467,10 @@ class RealDokployRepository implements DokployRepository {
 
   @override
   Future<void> rollbackDeployment(DeploymentRollback target) async {
-    final current =
-        await rollbackTarget(target.applicationId, target.failedDeploymentId);
+    final current = await rollbackTarget(
+      target.applicationId,
+      target.failedDeploymentId,
+    );
     if (current == null || !target.matches(current)) {
       throw const DokployFailure(
         kind: DokployFailureKind.conflict,
@@ -1452,13 +1565,15 @@ class RealDokployRepository implements DokployRepository {
       // Server schedules are optional for tokens without server access.
     }
     targets.add((id: '', type: 'dokploy-server'));
-    final results = await Future.wait(targets.map((target) async {
-      try {
-        return _list(await api.schedules(target.id, target.type));
-      } on DokployFailure {
-        return const <dynamic>[];
-      }
-    }));
+    final results = await Future.wait(
+      targets.map((target) async {
+        try {
+          return _list(await api.schedules(target.id, target.type));
+        } on DokployFailure {
+          return const <dynamic>[];
+        }
+      }),
+    );
     final unique = <String, ScheduleModel>{};
     for (final item in results.expand((items) => items).whereType<Map>()) {
       final id = _s(item, ['scheduleId', 'id']);
@@ -1481,18 +1596,24 @@ class RealDokployRepository implements DokployRepository {
   Future<List<DomainModel>> domains() async {
     if (!(await capabilities()).domains) return const [];
     final services = await _loadBaseServices();
-    final targets = services.where((service) =>
-        service.kind == ServiceKind.application ||
-        service.kind == ServiceKind.compose);
-    final results = await Future.wait(targets.map((service) async {
-      try {
-        return _list(service.kind == ServiceKind.compose
-            ? await api.domainsByCompose(service.id)
-            : await api.domainsByApplication(service.id));
-      } on DokployFailure {
-        return const <dynamic>[];
-      }
-    }));
+    final targets = services.where(
+      (service) =>
+          service.kind == ServiceKind.application ||
+          service.kind == ServiceKind.compose,
+    );
+    final results = await Future.wait(
+      targets.map((service) async {
+        try {
+          return _list(
+            service.kind == ServiceKind.compose
+                ? await api.domainsByCompose(service.id)
+                : await api.domainsByApplication(service.id),
+          );
+        } on DokployFailure {
+          return const <dynamic>[];
+        }
+      }),
+    );
     final unique = <String, DomainModel>{};
     for (final item in results.expand((items) => items).whereType<Map>()) {
       final id = _s(item, ['domainId', 'id']);
@@ -1501,8 +1622,14 @@ class RealDokployRepository implements DokployRepository {
       unique[id] = DomainModel(
         id: id,
         host: host,
-        target:
-            _s(item, ['serviceName', 'appName', 'applicationName'], 'Service'),
+        target: _s(
+            item,
+            [
+              'serviceName',
+              'appName',
+              'applicationName',
+            ],
+            'Service'),
         https: item['https'] == true,
         port: _d(item['port']).round(),
       );
@@ -1515,11 +1642,7 @@ class RealDokployRepository implements DokployRepository {
     final enabledRaw = await api.requestsActive();
     final enabled = enabledRaw == true || '$enabledRaw'.toLowerCase() == 'true';
     if (!enabled) {
-      return const TraefikRequestPage(
-        enabled: false,
-        items: [],
-        totalCount: 0,
-      );
+      return const TraefikRequestPage(enabled: false, items: [], totalCount: 0);
     }
     final raw = await api.traefikRequests(limit: limit);
     final map = raw is Map ? raw : const {};
@@ -1562,7 +1685,7 @@ class RealDokployRepository implements DokployRepository {
     try {
       final config = await api.metricsConfig();
       if (config is Map &&
-          config['enabled'] == true &&
+          config.containsKey('enabled') &&
           !config.containsKey('metricsConfig')) {
         // Agent samples are loaded with inventory. Avoid overwriting them
         // with container-only stats from the legacy WebSocket.
@@ -1595,8 +1718,11 @@ class RealDokployRepository implements DokployRepository {
             if (value.metricsAvailable) yield value;
           }
         }
+      } on DokployFailure catch (failure) {
+        if (_isUnavailableCapability(failure)) return;
+        // Reconnect transient failures after a short backoff.
       } on Object {
-        // Reconnect below after a short backoff.
+        // Reconnect transient failures after a short backoff.
       }
       await Future<void>.delayed(const Duration(seconds: 3));
     }
@@ -1608,6 +1734,23 @@ class RealDokployRepository implements DokployRepository {
         (service.kind != ServiceKind.application &&
             service.kind != ServiceKind.compose)) {
       return;
+    }
+    if (service.kind == ServiceKind.application) {
+      // v0.32 samples are collected once per minute via the control plane.
+      // Use REST rather than requiring WebSocket permissions for monitoring.
+      while (true) {
+        try {
+          yield await _agentApplicationMetrics(service);
+        } on DokployFailure catch (failure) {
+          if (failure.kind == DokployFailureKind.notFound ||
+              failure.kind == DokployFailureKind.unsupportedFeature) {
+            break; // Older Dokploy: use the existing live stats transport.
+          }
+          if (_isUnavailableCapability(failure)) return;
+          // Transient failures retry at the same bounded cadence.
+        }
+        await Future<void>.delayed(const Duration(seconds: 60));
+      }
     }
     final appType =
         service.kind == ServiceKind.compose ? 'docker-compose' : 'application';
@@ -1622,8 +1765,11 @@ class RealDokployRepository implements DokployRepository {
             yield _serviceFromMonitoring(service, message['data'] as Map);
           }
         }
+      } on DokployFailure catch (failure) {
+        if (_isUnavailableCapability(failure)) return;
+        // Reconnect transient failures after a short backoff.
       } on Object {
-        // Reconnect below after a short backoff.
+        // Reconnect transient failures after a short backoff.
       }
       await Future<void>.delayed(const Duration(seconds: 3));
     }

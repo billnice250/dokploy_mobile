@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:flutter/foundation.dart';
 import 'package:web_socket_channel/io.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../domain/failures.dart';
 import '../domain/models.dart';
@@ -137,21 +138,26 @@ class DokployApi {
         procedure,
         data: method == 'POST' ? const <String, dynamic>{} : null,
         options: Options(method: method, followRedirects: false),
-      )).data;
+      ))
+          .data;
     } on DioException catch (error) {
       throw mapDioFailure(error, procedure);
     }
   }
 
   Future<dynamic> serverDiagnostics({String? serverId}) => get(
-      'docker.getServerHealth',
-      {if (serverId != null) 'serverId': serverId, 'sinceHours': 24});
+        'docker.getServerHealth',
+        {if (serverId != null) 'serverId': serverId, 'sinceHours': 24},
+      );
 
   Future<dynamic> serverContainers({String? serverId}) =>
       get('docker.getContainers', {if (serverId != null) 'serverId': serverId});
 
-  Future<void> containerAction(String id, ContainerAction action,
-      {String? serverId}) async {
+  Future<void> containerAction(
+    String id,
+    ContainerAction action, {
+    String? serverId,
+  }) async {
     if (!RegExp(r'^[a-zA-Z0-9._-]+$').hasMatch(id)) {
       throw ArgumentError('Invalid container ID');
     }
@@ -161,12 +167,13 @@ class DokployApi {
     });
   }
 
-  Future<TerminalSession> openTerminal(
-      {String? serverId,
-      String? containerId,
-      String? serviceId,
-      String username = 'root',
-      int port = 22}) async {
+  Future<TerminalSession> openTerminal({
+    String? serverId,
+    String? containerId,
+    String? serviceId,
+    String username = 'root',
+    int port = 22,
+  }) async {
     if (containerId != null &&
         (!RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9._-]*$').hasMatch(containerId) ||
             containerId.length > 128)) {
@@ -194,23 +201,21 @@ class DokployApi {
       },
       fragment: null,
     );
-    final client = _webSocketClient();
-    final channel = IOWebSocketChannel.connect(uri,
+    // Await the native handshake before constructing a stream channel. A
+    // failed channel's sink can otherwise remain pending without a listener.
+    final client = HttpClient(context: _securityContext)
+      ..connectionTimeout = const Duration(seconds: 10);
+    try {
+      final socket = await WebSocket.connect(
+        uri.toString(),
         headers: _authenticationHeaders,
         customClient: client,
-        connectTimeout: const Duration(seconds: 10),
-        pingInterval: const Duration(seconds: 20));
-    try {
-      await channel.ready;
-      return _SocketTerminalSession(channel, client);
-    } catch (_) {
-      await channel.sink.close();
-      client?.close(force: true);
-      throw const DokployFailure(
-          kind: DokployFailureKind.connectionFailed,
-          operation: 'terminal',
-          message:
-              'Terminal connection failed. Check server availability and terminal permissions.');
+      ).timeout(const Duration(seconds: 10));
+      socket.pingInterval = const Duration(seconds: 20);
+      return _SocketTerminalSession(IOWebSocketChannel(socket), client);
+    } catch (error) {
+      client.close(force: true);
+      throw _webSocketFailure(error, 'terminal');
     }
   }
 
@@ -235,11 +240,14 @@ class DokployApi {
     String backupId,
   ) async {
     final id = _checkedBackupId(backupId);
-    final raw = await _backupHealthRead('trpc/backup.listBackupFilesByBackupId', {
-      'input': jsonEncode({
-        'json': {'backupId': id},
-      }),
-    });
+    final raw = await _backupHealthRead(
+      'trpc/backup.listBackupFilesByBackupId',
+      {
+        'input': jsonEncode({
+          'json': {'backupId': id},
+        }),
+      },
+    );
     final result = raw is Map ? raw['result'] : null;
     final data = result is Map ? result['data'] : null;
     final files = data is Map ? data['json'] : null;
@@ -283,10 +291,12 @@ class DokployApi {
     return (latest: latest, incomplete: incomplete);
   }
 
-  static final _controlPlaneArchiveName =
-      RegExp(r'^webserver-backup-[^/\r\n]+\.zip(?:\.bin)?$');
+  static final _controlPlaneArchiveName = RegExp(
+    r'^webserver-backup-[^/\r\n]+\.zip(?:\.bin)?$',
+  );
   static final _backupTimestamp = RegExp(
-      r'^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})$');
+    r'^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})$',
+  );
   static final _backupId = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
 
   static String _checkedBackupId(Object? id) {
@@ -318,7 +328,8 @@ class DokployApi {
         procedure,
         queryParameters: query,
         options: Options(followRedirects: false),
-      )).data;
+      ))
+          .data;
     } on DioException catch (error) {
       final failure = mapDioFailure(error, procedure);
       // Do not surface raw Dokploy errors; they can contain storage details.
@@ -346,6 +357,20 @@ class DokployApi {
 
   Future<dynamic> application(String id) =>
       get('application.one', {'applicationId': id});
+
+  /// v0.32 agent metrics. Scope the read to the exact application and host.
+  Future<dynamic> agentContainerMetrics({
+    required String serviceId,
+    required String appName,
+    String? serverId,
+  }) =>
+      get('server.getAgentContainerMetrics', {
+        'serviceId': serviceId,
+        'appName': appName,
+        'range': '1h',
+        if (serverId != null && serverId.isNotEmpty) 'serverId': serverId,
+      });
+
   Future<dynamic> applicationMonitoring(String appName) =>
       get('application.readAppMonitoring', {'appName': appName});
   Future<dynamic> applicationLogs(String id, {int tail = 200}) => get(
@@ -403,10 +428,8 @@ class DokployApi {
   Future<void> cancelDeployment(String id) async =>
       post('deployment.killProcess', {'deploymentId': id});
 
-  Future<dynamic> schedules(String id, String scheduleType) => get(
-        'schedule.list',
-        {'id': id, 'scheduleType': scheduleType},
-      );
+  Future<dynamic> schedules(String id, String scheduleType) =>
+      get('schedule.list', {'id': id, 'scheduleType': scheduleType});
 
   Future<dynamic> domainsByApplication(String id) =>
       get('domain.byApplicationId', {'applicationId': id});
@@ -456,8 +479,9 @@ class DokployApi {
   Future<void> setupControlPlaneMonitoring(
     Map<String, dynamic> metricsConfig,
   ) async =>
-      post('admin.setupMonitoring',
-          {if (!_usesAgent) 'metricsConfig': metricsConfig});
+      post('admin.setupMonitoring', {
+        if (!_usesAgent) 'metricsConfig': metricsConfig,
+      });
   Future<void> setupServerMonitoring(
     String serverId,
     Map<String, dynamic> metricsConfig,
@@ -507,12 +531,9 @@ class DokployApi {
       'page': {'pageIndex': 0, 'pageSize': limit.clamp(1, 500)},
       'sort': {'id': 'time', 'desc': true},
     };
-    final raw = await get(
-      'trpc/settings.readStatsLogs',
-      {
-        'input': jsonEncode({'json': input})
-      },
-    );
+    final raw = await get('trpc/settings.readStatsLogs', {
+      'input': jsonEncode({'json': input}),
+    });
     if (raw is Map) {
       final result = raw['result'];
       if (result is Map) {
@@ -539,10 +560,11 @@ class DokployApi {
       },
       fragment: null,
     );
+    final client = _webSocketClient();
     final channel = IOWebSocketChannel.connect(
       uri,
       headers: _authenticationHeaders,
-      customClient: _webSocketClient(),
+      customClient: client,
       pingInterval: const Duration(seconds: 20),
       connectTimeout: const Duration(seconds: 10),
     );
@@ -551,14 +573,18 @@ class DokployApi {
       await for (final message in channel.stream) {
         if (message is String) yield jsonDecode(message);
       }
-    } on WebSocketException catch (error) {
-      throw DokployFailure(
-        kind: DokployFailureKind.connectionFailed,
-        operation: 'listen-docker-stats-monitoring',
-        message: error.message,
-      );
+      if (channel.closeCode == WebSocketStatus.policyViolation) {
+        throw const DokployFailure(
+          kind: DokployFailureKind.forbidden,
+          operation: 'listen-docker-stats-monitoring',
+          message: 'WebSocket access denied.',
+        );
+      }
+    } catch (error) {
+      if (error is DokployFailure) rethrow;
+      throw _webSocketFailure(error, 'listen-docker-stats-monitoring');
     } finally {
-      await channel.sink.close();
+      await _closeWebSocket(channel, client);
     }
   }
 
@@ -583,10 +609,11 @@ class DokployApi {
       },
       fragment: null,
     );
+    final client = _webSocketClient();
     final channel = IOWebSocketChannel.connect(
       uri,
       headers: _authenticationHeaders,
-      customClient: _webSocketClient(),
+      customClient: client,
       pingInterval: const Duration(seconds: 20),
       connectTimeout: const Duration(seconds: 10),
     );
@@ -595,14 +622,18 @@ class DokployApi {
       await for (final message in channel.stream) {
         if (message is String) yield message;
       }
-    } on WebSocketException catch (error) {
-      throw DokployFailure(
-        kind: DokployFailureKind.connectionFailed,
-        operation: 'docker-container-logs',
-        message: error.message,
-      );
+      if (channel.closeCode == WebSocketStatus.policyViolation) {
+        throw const DokployFailure(
+          kind: DokployFailureKind.forbidden,
+          operation: 'docker-container-logs',
+          message: 'WebSocket access denied.',
+        );
+      }
+    } catch (error) {
+      if (error is DokployFailure) rethrow;
+      throw _webSocketFailure(error, 'docker-container-logs');
     } finally {
-      await channel.sink.close();
+      await _closeWebSocket(channel, client);
     }
   }
 
@@ -637,6 +668,39 @@ class DokployApi {
         if (_sendApiKey && _apiKey.isNotEmpty) 'x-api-key': _apiKey,
       };
 
+  // The IO channel wraps native handshake errors. Never expose the raw
+  // request URI or server exception, which can include private details.
+  DokployFailure _webSocketFailure(Object error, String operation) {
+    final cause = error is WebSocketChannelException ? error.inner : error;
+    final status = cause is WebSocketException ? cause.httpStatusCode : null;
+    final denied = status == 401 || status == 403;
+    return DokployFailure(
+      kind: status == 401
+          ? DokployFailureKind.unauthorized
+          : status == 403
+              ? DokployFailureKind.forbidden
+              : DokployFailureKind.connectionFailed,
+      operation: operation,
+      statusCode: status,
+      message: denied
+          ? 'WebSocket access denied. Check account permissions and API key access.'
+          : 'WebSocket connection failed. Check server availability and permissions.',
+    );
+  }
+
+  Future<void> _closeWebSocket(
+    IOWebSocketChannel channel,
+    HttpClient? client,
+  ) async {
+    try {
+      await channel.sink.close().timeout(const Duration(seconds: 2));
+    } catch (_) {
+      // Preserve the original failure.
+    } finally {
+      client?.close(force: true);
+    }
+  }
+
   HttpClient? _webSocketClient() =>
       _securityContext == null ? null : HttpClient(context: _securityContext);
 }
@@ -664,9 +728,7 @@ String _monitoringCallbackUrl(String input) {
 
 class _SafeHttpLogger extends Interceptor {
   _SafeHttpLogger(this.apiKey) {
-    _write(
-      'configured x-api-key: ${_credentialDescription(apiKey)}',
-    );
+    _write('configured x-api-key: ${_credentialDescription(apiKey)}');
   }
 
   final String apiKey;
@@ -683,7 +745,9 @@ class _SafeHttpLogger extends Interceptor {
 
   @override
   void onResponse(
-      Response<dynamic> response, ResponseInterceptorHandler handler) {
+    Response<dynamic> response,
+    ResponseInterceptorHandler handler,
+  ) {
     _write(
       '← ${response.statusCode} ${response.requestOptions.method} '
       '${_safeUri(response.requestOptions.uri)} '
@@ -717,6 +781,7 @@ class _SafeHttpLogger extends Interceptor {
     final procedure = options.uri.pathSegments.lastOrNull ?? '';
     return procedure.startsWith('domain.') ||
         const {
+          'server.getAgentContainerMetrics',
           'settings.getDokployVersion',
           'settings.getUpdateData',
           'settings.updateServer',
@@ -752,10 +817,8 @@ class _SafeHttpLogger extends Interceptor {
     }
     if (value is Map) {
       return value.map(
-        (entryKey, entryValue) => MapEntry(
-          '$entryKey',
-          _sanitize(entryValue, key: '$entryKey'),
-        ),
+        (entryKey, entryValue) =>
+            MapEntry('$entryKey', _sanitize(entryValue, key: '$entryKey')),
       );
     }
     if (value is Iterable) return value.map(_sanitize).toList();
@@ -781,15 +844,14 @@ class _SafeHttpLogger extends Interceptor {
 
   Uri _safeUri(Uri uri) {
     if (uri.queryParameters.isEmpty) return uri;
-    if ((uri.pathSegments.lastOrNull ?? '').startsWith('backup.')) {
+    if ((uri.pathSegments.lastOrNull ?? '').startsWith('backup.') ||
+        uri.pathSegments.lastOrNull == 'server.getAgentContainerMetrics') {
       return uri.replace(queryParameters: {'query': '<redacted>'});
     }
     return uri.replace(
       queryParameters: uri.queryParameters.map(
-        (key, value) => MapEntry(
-          key,
-          _isSensitiveKey(key) ? '<redacted>' : value,
-        ),
+        (key, value) =>
+            MapEntry(key, _isSensitiveKey(key) ? '<redacted>' : value),
       ),
     );
   }
@@ -865,20 +927,29 @@ class _SocketTerminalSession implements TerminalSession {
   final IOWebSocketChannel channel;
   final HttpClient? client;
   @override
-  Stream<String> get output => channel.stream.map((event) => event is String
-      ? event
-      : utf8.decode(event as List<int>, allowMalformed: true));
+  Stream<String> get output => channel.stream.map(
+        (event) => event is String
+            ? event
+            : utf8.decode(event as List<int>, allowMalformed: true),
+      );
   @override
   void write(String data) => channel.sink.add(data);
   @override
-  void resize(int columns, int rows) => channel.sink.add(jsonEncode({
-        'type': 'resize',
-        'cols': columns.clamp(1, 1000),
-        'rows': rows.clamp(1, 1000),
-      }));
+  void resize(int columns, int rows) => channel.sink.add(
+        jsonEncode({
+          'type': 'resize',
+          'cols': columns.clamp(1, 1000),
+          'rows': rows.clamp(1, 1000),
+        }),
+      );
   @override
   Future<void> close() async {
-    await channel.sink.close();
-    client?.close(force: true);
+    try {
+      await channel.sink.close().timeout(const Duration(seconds: 2));
+    } catch (_) {
+      // A broken peer may never finish the closing handshake.
+    } finally {
+      client?.close(force: true);
+    }
   }
 }
