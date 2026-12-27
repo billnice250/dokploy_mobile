@@ -16,6 +16,7 @@ import '../core/theme.dart';
 import '../core/widgets.dart';
 import '../data/dokploy_api.dart';
 import '../data/mock_repository.dart';
+import '../data/push_gateway.dart';
 import '../data/real_repository.dart';
 import '../data/tls_credentials.dart';
 import '../domain/models.dart';
@@ -400,7 +401,7 @@ class SettingsScreen extends ConsumerWidget {
       builder: (dialogContext) => AlertDialog(
         title: Text('Remove ${instance.name}?'),
         content: const Text(
-          'The saved profile and its API key will be removed from this device.',
+          'The saved profile and its API key will be removed from this device. If push is configured, we will try to revoke its delivery token. If offline, remove its webhook from Dokploy or revoke it in the gateway dashboard.',
         ),
         actions: [
           TextButton(
@@ -422,14 +423,36 @@ class SettingsScreen extends ConsumerWidget {
       reason: 'Confirm removal of ${instance.name} and its saved API key.',
     );
     if (!authorized || !context.mounted) return;
+    var pushRevoked = true;
+    try {
+      final gateway = PushGateway();
+      const pushStore = PushRegistrationStore();
+      await (() async {
+        final pairing = await pushStore.subscription(gateway, instance.id);
+        if (pairing == null) return;
+        final device = await pushStore.device(gateway);
+        if (device == null) {
+          throw const PushSetupException('Missing device registration.');
+        }
+        await gateway.revoke(device, pairing);
+        await pushStore.forgetSubscription(gateway, instance.id);
+      })().timeout(const Duration(seconds: 5));
+    } catch (_) {
+      // Removing a local profile must work while the relay is unreachable.
+      pushRevoked = false;
+    }
+    if (!context.mounted) return;
     await ref.read(instanceStoreProvider).remove(instance.id);
+    if (!context.mounted) return;
     if (ref.read(currentInstanceProvider).id == instance.id) _useDemo(ref);
     ref.invalidate(instancesProvider);
     if (context.mounted) {
       DployGoNotice.show(
         context,
-        message: '${instance.name} was removed from this device.',
-        tone: DployGoNoticeTone.success,
+        message: pushRevoked
+            ? '${instance.name} was removed. Remove any associated webhook in Dokploy.'
+            : '${instance.name} was removed. Push revocation unconfirmed; remove its Dokploy webhook or revoke the gateway subscription manually.',
+        tone: pushRevoked ? DployGoNoticeTone.success : DployGoNoticeTone.warning,
       );
     }
   }

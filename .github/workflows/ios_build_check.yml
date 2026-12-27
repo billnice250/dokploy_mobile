@@ -1,0 +1,88 @@
+name: iOS compile check
+
+# Build without signing or publishing. Catch native-plugin integration issues
+# before merging changes that trigger Xcode Cloud distribution builds.
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/ios_build_check.yml'
+      - 'ios/**'
+      - 'lib/**'
+      - 'pubspec.*'
+      - 'assets/**'
+      - 'scripts/flutter_build_with_push.sh'
+      - 'scripts/check_ios_swiftpm.sh'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-compile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  resolve-flutter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.1'
+          cache: true
+      - run: flutter pub get
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flutter-resolved-lockfile
+          path: pubspec.lock
+          if-no-files-found: error
+  compile:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.1'
+          cache: true
+      - name: Install dependencies
+        run: |
+          xcodebuild -version
+          flutter config --enable-swift-package-manager
+          flutter pub get
+      - name: Disallow CocoaPods fallback
+        run: |
+          mkdir -p "$RUNNER_TEMP/no-cocoapods"
+          printf '#!/bin/sh\necho "CocoaPods is disabled for this build" >&2\nexit 1\n' > "$RUNNER_TEMP/no-cocoapods/pod"
+          chmod +x "$RUNNER_TEMP/no-cocoapods/pod"
+          echo "$RUNNER_TEMP/no-cocoapods" >> "$GITHUB_PATH"
+          sh scripts/check_ios_swiftpm.sh source
+      - name: Compile iOS release with SwiftPM only (no signing or Firebase config)
+        run: sh scripts/flutter_build_with_push.sh build ios --release --no-codesign
+      - name: Verify native dependency manager
+        run: sh scripts/check_ios_swiftpm.sh compiled
+      - name: Collect resolved Swift packages for review
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/swiftpm-lockfiles"
+          mkdir -p "$out"
+          for lock in ios/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved \
+            ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved; do
+            if [[ -f "$lock" ]]; then
+              mkdir -p "$out/$(dirname "$lock")"
+              cp "$lock" "$out/$lock"
+            fi
+          done
+          test -n "$(find "$out" -type f -name Package.resolved -print -quit)"
+      - name: Export resolved Swift packages for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-resolved-swiftpm-lockfile
+          path: ${{ runner.temp }}/swiftpm-lockfiles/
+          if-no-files-found: error

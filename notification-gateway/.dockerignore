@@ -1,0 +1,14 @@
+.git
+data
+dist
+notification-gateway
+.env
+.env.*
+*.key
+*.pem
+*.p12
+*.json
+*.db*
+*.secret
+*credential*
+*service-account*

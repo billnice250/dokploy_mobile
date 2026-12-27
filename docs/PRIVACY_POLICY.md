@@ -69,9 +69,24 @@ by your Dokploy instance.
 
 Notifications may appear on your lock screen according to your device settings.
 You can disable notification permission or hide notification previews in your
-operating system settings. The current version uses local notifications and
-does not send this information through a DployGo-operated push-notification
-relay.
+operating system settings. Local alerts do not use a developer-operated relay.
+
+If you opt into reliable push in a build that supports it, the app registers a
+push delivery identifier and platform with the configured gateway. The gateway
+uses a randomly generated registration identifier and scoped credentials to
+route notifications and protect the service from abuse. When you select the
+hosted Dokploy webhook, your Dokploy instance sends the selected event payloads
+to that gateway, which may contain operational information such as service
+names, domains or error details. The gateway processes these payloads to produce
+notifications, rather than providing a remote infrastructure management service.
+It does not receive your Dokploy API key or client certificate. You may instead
+configure a private proxy to filter or anonymize events before delivery.
+Firebase Cloud Messaging and, on Apple devices, Apple Push Notification service
+process push identifiers and the notification data needed for delivery.
+
+Reliable push is optional; the core app remains available without it. You can
+revoke gateway registrations and remove the Dokploy webhook when you no longer
+want this feature.
 
 ### Home-screen widget
 
@@ -120,14 +135,18 @@ or marketing.
 
 ## When information is disclosed
 
-DployGo does not transmit your app data to us. Information may nevertheless be
-processed by the following parties when needed for the features you choose:
+DployGo does not transmit core infrastructure data to us during ordinary app
+use. If you enable hosted reliable push, the configured gateway processes the
+notification information described above. Information may also be processed
+by the following parties when needed for the features you choose:
 
 - **Your Dokploy operator.** Requests, API keys, and operational data are
   exchanged with the instance you configure.
 - **Apple or Google and device services.** The operating system provides secure
-  storage, biometric confirmation, and local notification functionality. App
-  stores may independently process store and diagnostic information.
+  storage, biometric confirmation, and notification functionality. If you opt
+  into reliable push, Google Firebase and Apple Push Notification service may
+  process device delivery identifiers and notification content. App stores may
+  independently process store and diagnostic information.
 - **Support or legal service providers.** If you contact us, providers used to
   deliver email or support services may process your message on our behalf.
 - **Authorities or transaction participants.** We may disclose information we
@@ -147,6 +166,9 @@ the Dokploy instance you selected.
 - Notification history is limited to the 100 most recent events. In the current
   version, notification history, preferences, and deployment snapshots may
   remain after an instance is removed.
+- If you enabled reliable push, disconnect and revoke the registration before
+  uninstalling. Uninstalling alone may not immediately remove gateway records
+  or the outgoing webhook configured in Dokploy.
 - Clearing DployGo's app data or uninstalling the app removes its local data,
   subject to any device or cloud backups managed by you or your platform
   provider.

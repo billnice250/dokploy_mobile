@@ -51,6 +51,22 @@ class LocalNotificationService {
     _initialized = true;
   }
 
+  /// Create before FCM can deliver a critical alert while the app is closed.
+  /// High importance does not grant Android notification policy access, nor
+  /// does this channel bypass the user’s Do Not Disturb preferences.
+  Future<void> preparePushChannels() async {
+    if (!_initialized || kIsWeb || !Platform.isAndroid) return;
+    await _plugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>()?.createNotificationChannel(
+      const AndroidNotificationChannel(
+        'dploygo_critical',
+        'Critical infrastructure alerts',
+        description: 'High priority events that you selected in DployGo',
+        importance: Importance.high,
+      ),
+    );
+  }
+
   Future<bool> requestPermission() async {
     if (kIsWeb) return false;
     if (Platform.isIOS) {
@@ -70,14 +86,14 @@ class LocalNotificationService {
     return false;
   }
 
-  Future<void> show(NotificationEvent event) async {
+  Future<void> show(NotificationEvent event, {bool critical = false}) async {
     if (!_initialized || kIsWeb) return;
     final isFailure = event.kind == NotificationEventKind.failed;
-    final channel = isFailure ? 'deployment_failures' : 'deployments';
+    final channel = critical ? 'dploygo_critical' : isFailure ? 'deployment_failures' : 'deployments';
     final android = AndroidNotificationDetails(
       channel,
-      isFailure ? 'Deployment failures' : 'Deployments',
-      channelDescription: 'Dokploy deployment status changes',
+      critical ? 'Critical infrastructure alerts' : isFailure ? 'Deployment failures' : 'Deployments',
+      channelDescription: critical ? 'High priority events that you selected in DployGo' : 'Dokploy deployment status changes',
       importance: Importance.high,
       priority: Priority.high,
       color: isFailure ? const Color(0xFFEF4444) : const Color(0xFF22C55E),
@@ -88,10 +104,11 @@ class LocalNotificationService {
       body: event.body,
       notificationDetails: NotificationDetails(
         android: android,
-        iOS: const DarwinNotificationDetails(
+        iOS: DarwinNotificationDetails(
           presentAlert: true,
           presentBadge: true,
           presentSound: true,
+          interruptionLevel: critical ? InterruptionLevel.timeSensitive : InterruptionLevel.active,
         ),
       ),
       payload: event.route,

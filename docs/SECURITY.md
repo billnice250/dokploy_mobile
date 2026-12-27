@@ -42,3 +42,21 @@ SSH private keys remain on the Dokploy host. Terminal text is neither logged nor
 persisted and scrollback is limited to 2,000 lines. Backgrounding the app,
 changing instances, or closing the screen ends the session. Upstream permission
 checks remain authoritative. Demo terminals do not execute commands.
+
+## Optional notification gateway boundary
+
+The gateway is a separate, opt-in delivery service, not a Dokploy proxy. It
+must never receive API keys, client identities, or platform secure-storage
+contents. Public API access uses high-entropy per-device management and separate
+per-subscription delivery credentials; user-supplied proxy endpoints only receive
+sender credentials explicitly intended for that proxy. Do not follow redirects
+with authorization headers. Do not log authorization values, push identifiers,
+raw webhook bodies, or unredacted upstream failures. Prefer generic alerts and
+validate all in-app navigation against the current local instance. A custom proxy
+may filter or anonymize webhook data before using the gateway's generic API.
+
+The embedded operator dashboard requires independently configured OIDC access;
+public registration and delivery credentials do not grant dashboard access.
+Keep Firebase Admin credentials server-side. Configure strict registration
+limits, sender rate limits, secure TLS termination, and operator authorization.
+The gateway does not make requests to user-supplied infrastructure endpoints.

@@ -19,8 +19,10 @@ Compose service details, databases, backup/restore, scheduled jobs, domains, met
 ## Phase 3: mobile-native
 
 Biometrics, interactive server and container terminals, and cached Android/iOS
-home-screen health widgets are implemented. Push, shortcut actions, offline
-cache, Git context, and “backup then redeploy” remain planned.
+home-screen health widgets are implemented. Optional reliable push uses the
+notification gateway, with deployment and physical-device validation required
+before production rollout. Shortcut actions, offline cache, Git context, and
+“backup then redeploy” remain planned.
 
 ## Phase 4: ecosystem quality
 

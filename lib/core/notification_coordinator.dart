@@ -60,8 +60,7 @@ class NotificationCoordinator with WidgetsBindingObserver {
   bool get _shouldPoll =>
       _foreground &&
       (_instance?.demo == false) &&
-      _preferences.enabled &&
-      _preferences.deliveryMode == NotificationDeliveryMode.polling;
+      _preferences.enabled;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {

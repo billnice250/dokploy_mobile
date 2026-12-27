@@ -7,6 +7,7 @@ import 'core/appearance.dart';
 import 'core/live_data_coordinator.dart';
 import 'core/notification_coordinator.dart';
 import 'core/providers.dart';
+import 'core/push_notifications.dart';
 import 'core/router.dart';
 import 'core/theme.dart';
 
@@ -21,6 +22,8 @@ class _DokployMobileAppState extends ConsumerState<DokployMobileApp> {
   late final NotificationCoordinator _coordinator;
   late final LiveDataCoordinator _liveData;
   StreamSubscription<String>? _routeSubscription;
+  StreamSubscription<void>? _pushTap;
+  StreamSubscription<String>? _pushHistory;
 
   @override
   void initState() {
@@ -46,7 +49,14 @@ class _DokployMobileAppState extends ConsumerState<DokployMobileApp> {
     )..start();
     _routeSubscription =
         LocalNotificationService.instance.routes.listen(router.go);
+    _pushHistory = PushNotifications.instance.history.listen((id) {
+      if (mounted) ref.invalidate(notificationHistoryProvider(id));
+    });
+    _pushTap = PushNotifications.instance.taps.listen((_) {
+      if (mounted) router.go('/notifications');
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(PushNotifications.instance.restore());
       final initialRoute = LocalNotificationService.instance.takeInitialRoute();
       if (initialRoute != null) router.go(initialRoute);
     });
@@ -55,6 +65,8 @@ class _DokployMobileAppState extends ConsumerState<DokployMobileApp> {
   @override
   void dispose() {
     _routeSubscription?.cancel();
+    _pushTap?.cancel();
+    _pushHistory?.cancel();
     _coordinator.dispose();
     _liveData.dispose();
     super.dispose();
