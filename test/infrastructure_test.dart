@@ -92,7 +92,10 @@ void main() {
         baseUrl: 'http://127.0.0.1:${server.port}',
         apiKey: 'secret',
       );
-      final session = await api.openTerminal(serverId: 'remote');
+      final session = await HttpOverrides.runWithHttpOverrides(
+        () => api.openTerminal(serverId: 'remote'),
+        _LoopbackHttpOverrides(),
+      );
       final output = Completer<String>();
       final subscription = session.output.listen((data) {
         if (!output.isCompleted) output.complete(data);
@@ -136,7 +139,10 @@ void main() {
           apiKey: 'sensitive-test-key',
         );
         await expectLater(
-          api.openTerminal(serverId: 'remote'),
+          HttpOverrides.runWithHttpOverrides(
+            () => api.openTerminal(serverId: 'remote'),
+            _LoopbackHttpOverrides(),
+          ),
           throwsA(
             isA<DokployFailure>()
                 .having(
@@ -292,3 +298,7 @@ class _Adapter implements HttpClientAdapter {
   @override
   void close({bool force = false}) {}
 }
+
+// Only the two integration tests use a real HTTP client, scoped to their
+// local, in-process loopback HTTP server. Widget tests keep Flutter's mock.
+class _LoopbackHttpOverrides extends HttpOverrides {}
