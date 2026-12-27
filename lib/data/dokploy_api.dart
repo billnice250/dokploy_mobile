@@ -201,19 +201,20 @@ class DokployApi {
       },
       fragment: null,
     );
-    final client = _webSocketClient();
-    final channel = IOWebSocketChannel.connect(
-      uri,
-      headers: _authenticationHeaders,
-      customClient: client,
-      connectTimeout: const Duration(seconds: 10),
-      pingInterval: const Duration(seconds: 20),
-    );
+    // Await the native handshake before constructing a stream channel. A
+    // failed channel's sink can otherwise remain pending without a listener.
+    final client = HttpClient(context: _securityContext)
+      ..connectionTimeout = const Duration(seconds: 10);
     try {
-      await channel.ready;
-      return _SocketTerminalSession(channel, client);
+      final socket = await WebSocket.connect(
+        uri.toString(),
+        headers: _authenticationHeaders,
+        customClient: client,
+      ).timeout(const Duration(seconds: 10));
+      socket.pingInterval = const Duration(seconds: 20);
+      return _SocketTerminalSession(IOWebSocketChannel(socket), client);
     } catch (error) {
-      await _closeWebSocket(channel, client);
+      client.close(force: true);
       throw _webSocketFailure(error, 'terminal');
     }
   }
@@ -692,7 +693,7 @@ class DokployApi {
     HttpClient? client,
   ) async {
     try {
-      await channel.sink.close();
+      await channel.sink.close().timeout(const Duration(seconds: 2));
     } catch (_) {
       // Preserve the original failure.
     } finally {
@@ -943,7 +944,12 @@ class _SocketTerminalSession implements TerminalSession {
       );
   @override
   Future<void> close() async {
-    await channel.sink.close();
-    client?.close(force: true);
+    try {
+      await channel.sink.close().timeout(const Duration(seconds: 2));
+    } catch (_) {
+      // A broken peer may never finish the closing handshake.
+    } finally {
+      client?.close(force: true);
+    }
   }
 }

@@ -70,11 +70,16 @@ class MetricCard extends StatelessWidget {
             if (icon != null)
               Icon(icon, size: 18, color: accent ?? DokployTheme.mutedOf(c)),
             const Spacer(),
-            Text(value,
-                style: Theme.of(c)
-                    .textTheme
-                    .headlineSmall
-                    ?.copyWith(fontWeight: FontWeight.w700)),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(value,
+                  maxLines: 1,
+                  style: Theme.of(c)
+                      .textTheme
+                      .headlineSmall
+                      ?.copyWith(fontWeight: FontWeight.w700)),
+            ),
             const SizedBox(height: 4),
             Text(label,
                 style: Theme.of(c)

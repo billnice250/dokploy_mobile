@@ -165,15 +165,16 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(() => router.go('/'));
     router.go('/');
     await tester.pumpWidget(
       ProviderScope(child: MaterialApp.router(routerConfig: router)),
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
 
     await tester.tap(find.byTooltip('Operations'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
     final terminal = find.widgetWithText(ListTile, 'Terminal');
     await tester.scrollUntilVisible(terminal, 200);
     expect(
@@ -182,7 +183,8 @@ void main() {
     );
     expect(find.text('Server SSH and container shells'), findsOneWidget);
     await tester.tap(terminal);
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
 
     expect(find.byType(TerminalTargetsScreen), findsOneWidget);
     expect(find.text('Select a target'), findsOneWidget);
@@ -190,19 +192,24 @@ void main() {
     expect(find.byType(TerminalScreen), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.tap(find.text('SSH terminal').first);
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
     expect(find.byType(TerminalScreen), findsOneWidget);
     expect(
       find.text('Tap Connect to start a terminal session.'),
       findsOneWidget,
     );
     await tester.pageBack();
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
     expect(find.byType(TerminalTargetsScreen), findsOneWidget);
     await tester.pageBack();
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
     expect(find.text('Operations'), findsOneWidget);
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    router.go('/');
   });
 
   testWidgets('demo terminal disconnects when app backgrounds', (tester) async {
