@@ -6,7 +6,10 @@ signs, and uploads an Android App Bundle to Google Play:
 - A push to `main` creates a draft release on the internal track.
 - A manual run accepts `internal`, `alpha` (closed testing), `beta` (open
   testing), or `production`.
-- Publishing a GitHub release creates a draft production-track release.
+- Publishing a GitHub release creates a draft production-track release, except
+  tags beginning with `android-preview-`.
+- Standalone previews use the separate [APK workflow](ANDROID_PREVIEW.md);
+  it never authenticates to Google Play.
 
 Google authentication uses GitHub OIDC and Workload Identity Federation. It
 does not use a long-lived Google service-account JSON key.

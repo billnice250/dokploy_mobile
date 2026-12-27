@@ -50,7 +50,10 @@ class ServerMetricsWidgetProvider : AppWidgetProvider() {
 
             val intent = Intent(context, MainActivity::class.java).apply {
                 action = Intent.ACTION_VIEW
-                data = android.net.Uri.parse("dokploy-mobile://app")
+                data = android.net.Uri.Builder()
+                    .scheme(context.getString(R.string.dploygo_link_scheme))
+                    .authority("app")
+                    .build()
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
             val pendingIntent = PendingIntent.getActivity(

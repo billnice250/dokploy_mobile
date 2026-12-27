@@ -21,3 +21,6 @@ ios/Pods/
 lib/.DS_Store
 .DS_Store
 .DS_Store
+
+# Local standalone preview signing key
+preview.p12
