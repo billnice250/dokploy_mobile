@@ -4,6 +4,26 @@ One deployable Go service, with an embedded HTML management dashboard and a Dokp
 
 ## Deploy
 
+### Docker Compose and Dokploy
+
+In Dokploy, select the repository and set the Compose path to `./notification-gateway/compose.yaml`. Copy the settings from `.env.example` into the deployment environment. Set `FCM_HOST_FILE` to an absolute path on the Docker host outside the checkout. The Firebase JSON file must already exist and be readable by UID 10001. Set `FCM_PROJECT_ID` and generate `STATE_ENCRYPTION_KEY` once with `openssl rand -base64 32`. Back up this key separately and keep it unchanged across deployments.
+
+Route your HTTPS domain to service `notification-gateway` on HTTP port `8080`. Set `PUBLIC_BASE_URL` to the matching HTTPS origin. Compose publishes no host port. Keep one replica and stop the old instance before starting a replacement against the same volume.
+
+For standalone Compose, run from this directory. Put the Firebase credential in `./fcm.json` or configure its host path.
+
+```sh
+cp -n .env.example .env
+# Fill in .env as described above before starting.
+docker compose config --quiet
+docker compose up -d --build --wait
+docker compose exec notification-gateway wget -qO- http://127.0.0.1:8080/readyz
+```
+
+Connect your reverse proxy to the Compose network. The named volume `gateway-data` stores registrations and queued notifications. Avoid `docker compose down -v` unless you intend to erase that state.
+
+### Build and configuration
+
 Build using `go build -trimpath .` (Go 1.25 or newer as specified in go.mod), or `docker build -t dploygo-notification-gateway .` using this directory as build context. Deploy one instance behind an HTTPS reverse proxy. Mount a persistent writable volume at /data owned by UID 10001, mount the read-only Firebase service account credential at /run/secrets/fcm.json, and configure:
 
 | Variable | Required | Meaning |

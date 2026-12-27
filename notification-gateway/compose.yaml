@@ -1,0 +1,29 @@
+services:
+  notification-gateway:
+    build: .
+    restart: unless-stopped
+    expose:
+      - "8080"
+    environment:
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://notify-dploygo.billnice.it}
+      STATE_ENCRYPTION_KEY: ${STATE_ENCRYPTION_KEY:?Set a persistent base64-encoded 32-byte key}
+      FCM_PROJECT_ID: ${FCM_PROJECT_ID:?Set the Firebase project ID}
+      FCM_CREDENTIALS_FILE: /run/secrets/fcm.json
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_ADMIN_EMAILS: ${OIDC_ADMIN_EMAILS:-}
+      SHOW_REGISTERED_DEVICES: ${SHOW_REGISTERED_DEVICES:-false}
+      MAX_DEVICES: ${MAX_DEVICES:-10000}
+      ENROLLMENT_TOKEN: ${ENROLLMENT_TOKEN:-}
+    volumes:
+      - gateway-data:/data
+      - type: bind
+        source: ${FCM_HOST_FILE:-./fcm.json}
+        target: /run/secrets/fcm.json
+        read_only: true
+        bind:
+          create_host_path: false
+
+volumes:
+  gateway-data:
