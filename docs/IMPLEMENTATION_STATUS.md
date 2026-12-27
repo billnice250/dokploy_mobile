@@ -82,8 +82,9 @@ not live storage. Schedule and domain reads are implemented below.
   optional reads and actions. Dokploy updates reads the live version; general
   endpoint-level compatibility probing is not implemented.
 - Notifications: foreground polling and local alerts work. Reliable background
-  delivery is modeled in preferences but remains unpaired until the optional
-  webhook-to-APNs/FCM relay is packaged.
+  delivery is opt-in and requires the configured gateway and Firebase project.
+  Unconfigured or unreachable push services do not disable local polling.
+  End-to-end push and iOS signing require production configuration and real-device validation.
 - Schedules and domains: read-only lists use Dokploy's documented
   `schedule.list`, `domain.byApplicationId`, and `domain.byComposeId` calls.
   App and Compose details show configured domains above the tabs, with copy
@@ -106,7 +107,7 @@ not live storage. Schedule and domain reads are implemented below.
 - Schedule creation/editing/run history and domain creation/editing.
 - Compose service inspection.
 - Biometrics, app lock, screenshot protection, and clipboard auto-clear.
-- Shortcut actions, push relay image, and Git enrichment.
+- Shortcut actions and Git enrichment.
 - Compatibility CI against disposable Dokploy versions.
 - Aggregated All Instances dashboard.
 

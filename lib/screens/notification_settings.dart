@@ -5,7 +5,7 @@ import '../core/local_notifications.dart';
 import '../core/app_notice.dart';
 import '../core/providers.dart';
 import '../core/theme.dart';
-import '../core/widgets.dart';
+import 'push_setup.dart';
 import '../domain/notifications.dart';
 
 class NotificationSettingsScreen extends ConsumerWidget {
@@ -58,50 +58,20 @@ class NotificationSettingsScreen extends ConsumerWidget {
                           },
                   ),
                   const Divider(height: 1),
-                  RadioGroup<NotificationDeliveryMode>(
-                    groupValue: preferences.deliveryMode,
-                    onChanged: (mode) {
-                      if (mode == NotificationDeliveryMode.polling) {
-                        _save(ref, instance.id,
-                            preferences.copyWith(deliveryMode: mode));
-                      }
-                    },
-                    child: const Column(
-                      children: [
-                        RadioListTile(
-                          value: NotificationDeliveryMode.polling,
-                          title: Text('Poll while app is open'),
-                          subtitle: Text(
-                              'Works now. iOS may pause checks when the app is in the background.'),
-                        ),
-                        RadioListTile(
-                          value: NotificationDeliveryMode.push,
-                          enabled: false,
-                          title: Row(
-                            children: [
-                              Expanded(child: Text('Reliable push')),
-                              UpcomingBadge(),
-                            ],
-                          ),
-                          subtitle:
-                              Text('Requires the optional Dokploy relay.'),
-                        ),
-                      ],
-                    ),
+                  const ListTile(
+                    title: Text('Poll while app is open'),
+                    subtitle: Text('iOS may pause checks in the background. Reliable push is optional and configured separately.'),
                   ),
                 ],
               ),
             ),
-            if (preferences.deliveryMode == NotificationDeliveryMode.push) ...[
-              const SizedBox(height: 12),
-              const _RelayCard(),
-            ],
+            const SizedBox(height: 18),
+            PushSetupCard(key: ValueKey(instance.id), instance: instance),
             const SizedBox(height: 18),
             _Section(
               title: 'Polling',
               child: ListTile(
-                enabled: preferences.deliveryMode ==
-                    NotificationDeliveryMode.polling,
+                enabled: true,
                 leading: const Icon(Icons.refresh_rounded),
                 title: const Text('Check every'),
                 trailing: DropdownButton<int>(
@@ -113,21 +83,18 @@ class NotificationSettingsScreen extends ConsumerWidget {
                     DropdownMenuItem(value: 300, child: Text('5 minutes')),
                     DropdownMenuItem(value: 900, child: Text('15 minutes')),
                   ],
-                  onChanged: preferences.deliveryMode ==
-                          NotificationDeliveryMode.polling
-                      ? (seconds) {
+                  onChanged: (seconds) {
                           if (seconds != null) {
                             _save(ref, instance.id,
                                 preferences.copyWith(pollSeconds: seconds));
                           }
-                        }
-                      : null,
+                        },
                 ),
               ),
             ),
             const SizedBox(height: 18),
             _Section(
-              title: 'Quiet hours',
+              title: 'Polling quiet hours',
               child: Column(
                 children: [
                   SwitchListTile.adaptive(
@@ -170,7 +137,7 @@ class NotificationSettingsScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 18),
             _Section(
-              title: 'Events for ${instance.name}',
+              title: 'Polling events for ${instance.name}',
               child: Column(
                 children: [
                   SwitchListTile.adaptive(
@@ -303,33 +270,5 @@ class _Section extends StatelessWidget {
           ),
           Card(child: child),
         ],
-      );
-}
-
-class _RelayCard extends StatelessWidget {
-  const _RelayCard();
-
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(15),
-        decoration: BoxDecoration(
-          color: DokployTheme.info.withValues(alpha: .08),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: DokployTheme.info.withValues(alpha: .28)),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Icon(Icons.cloud_off_outlined, color: DokployTheme.info),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                'Relay not paired yet. The upcoming relay will accept Dokploy webhooks and deliver reliable push notifications to this device.',
-                style: TextStyle(
-                    color: DokployTheme.mutedOf(context), height: 1.35),
-              ),
-            ),
-          ],
-        ),
       );
 }

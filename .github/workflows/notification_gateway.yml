@@ -1,0 +1,44 @@
+name: Notification gateway
+
+on:
+  pull_request:
+    paths:
+      - 'notification-gateway/**'
+      - '.github/workflows/notification_gateway.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'notification-gateway/**'
+      - '.github/workflows/notification_gateway.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: notification-gateway
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: notification-gateway/go.mod
+          cache: false
+      - run: go vet ./...
+      - run: go test -race ./...
+      - name: Build standalone binary
+        run: |
+          mkdir -p dist
+          CGO_ENABLED=0 go build -trimpath -o dist/dploygo-notification-gateway .
+          (cd dist && sha256sum dploygo-notification-gateway > dploygo-notification-gateway.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dploygo-notification-gateway-linux-amd64
+          path: notification-gateway/dist/
+          if-no-files-found: error

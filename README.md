@@ -27,7 +27,7 @@ feature or relying on it in production.
 - Server health diagnostics and monitoring configuration
 - Searchable server container inventory with start, stop, and restart controls
 - Interactive server SSH and container shells with mobile terminal keys
-- Local deployment notifications and deep links
+- Local deployment notifications and deep links; optional reliable push (requires gateway and Firebase setup)
 - Secure credential storage through Keychain and Android secure storage
 - Mobile, tablet, dark-theme, and demo-mode support
 
@@ -119,6 +119,7 @@ lib/
   data/                 API transport, compatibility mapping, repositories, storage
   domain/               App-owned models and failures
   screens/              Mobile and tablet feature surfaces
+notification-gateway/   Go push gateway and embedded OIDC management dashboard
 scripts/                Local validation and store-artwork generation
 store_assets/           App Store and Play Store artwork and screenshots
 test/                   Unit and widget tests
@@ -256,7 +257,7 @@ Review generated images visually at launcher size before committing them.
 - [Roadmap](docs/ROADMAP.md) — planned product work
 - [Privacy policy](docs/PRIVACY_POLICY.md) — user-facing data practices
 - [Release guide](docs/RELEASE.md) — signing and store-delivery setup
-- [Push relay](docs/PUSH_RELAY.md) — optional background notification design
+- [Push relay](docs/PUSH_RELAY.md) — optional background notification setup and gateway contract
 
 ## Security
 
@@ -270,9 +271,9 @@ notifications, destructive actions, or clipboard behavior.
 
 ## Current limitations
 
-Backups, schedules, domains, databases, Compose service inspection, background push delivery, and several mobile-native integrations are
+Backups, schedules, domains, databases, Compose service inspection, and several mobile-native integrations are
 partial, demo-only, or planned. The definitive list is maintained in
-[Implementation Status](docs/IMPLEMENTATION_STATUS.md).
+[Implementation Status](docs/IMPLEMENTATION_STATUS.md). Reliable background push requires the configured gateway, Firebase project and device validation; it is not required for normal app operation.
 
 ## License and trademark
 

@@ -1,0 +1,61 @@
+name: iOS compile check
+
+# Build without signing or publishing. Catch native-plugin integration issues
+# before merging changes that trigger Xcode Cloud distribution builds.
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/ios_build_check.yml'
+      - 'ios/**'
+      - 'lib/**'
+      - 'pubspec.*'
+      - 'assets/**'
+      - 'scripts/flutter_build_with_push.sh'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-compile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  resolve-flutter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.1'
+          cache: true
+      - run: flutter pub get
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flutter-resolved-lockfile
+          path: pubspec.lock
+          if-no-files-found: error
+  compile:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.1'
+          cache: true
+      - name: Install dependencies
+        run: flutter pub get
+      - name: Compile iOS release without Firebase configuration or signing
+        run: sh scripts/flutter_build_with_push.sh build ios --release --no-codesign
+      - name: Export resolved CocoaPods lockfile for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-resolved-lockfile
+          path: ios/Podfile.lock
+          if-no-files-found: error

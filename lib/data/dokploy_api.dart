@@ -115,6 +115,29 @@ class DokployApi {
     }
   }
 
+  // Notification webhook credentials are sensitive, so never follow redirects
+  // nor include the request/response body in debug logs.
+  Future<dynamic> notificationRequest(String procedure,
+      Map<String, dynamic> body) async {
+    if (_baseUri.scheme != 'https') {
+      throw const DokployFailure(
+        kind: DokployFailureKind.unsupportedFeature,
+        operation: 'Notification setup',
+        message: 'HTTPS is required to send webhook credentials.',
+      );
+    }
+    try {
+      return (await _dio.post<dynamic>(procedure,
+          data: body, options: Options(followRedirects: false))).data;
+    } catch (_) {
+      throw const DokployFailure(
+        kind: DokployFailureKind.unsupportedFeature,
+        operation: 'Notification setup',
+        message: 'Webhook configuration unavailable. Use manual setup.',
+      );
+    }
+  }
+
   Future<dynamic> installedDokployVersion() =>
       _updateRequest('settings.getDokployVersion', 'GET');
 
@@ -739,7 +762,10 @@ class _SafeHttpLogger extends Interceptor {
         DateTime.now().microsecondsSinceEpoch;
     _write('→ ${options.method} ${_safeUri(options.uri)}');
     _write('  headers: ${_sanitize(options.headers)}');
-    if (options.data != null) _write('  body: ${_format(options.data)}');
+    if (options.data != null &&
+        !(options.uri.pathSegments.lastOrNull ?? '').startsWith('notification.')) {
+      _write('  body: ${_format(options.data)}');
+    }
     handler.next(options);
   }
 
@@ -779,7 +805,8 @@ class _SafeHttpLogger extends Interceptor {
   // These endpoints can expose private addresses, images, and settings.
   bool _omitResponseDetails(RequestOptions options) {
     final procedure = options.uri.pathSegments.lastOrNull ?? '';
-    return procedure.startsWith('domain.') ||
+    return procedure.startsWith('notification.') ||
+        procedure.startsWith('domain.') ||
         const {
           'server.getAgentContainerMetrics',
           'settings.getDokployVersion',

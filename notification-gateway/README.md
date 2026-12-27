@@ -1,0 +1,64 @@
+# DployGo notification gateway
+
+One deployable Go service, with an embedded HTML management dashboard and a Dokploy-to-FCM adapter. The default HTTPS base is `https://notify-dploygo.billnice.it`; the operator must deploy and configure that origin, DNS and HTTPS separately. Direct phone delivery is not exposed to arbitrary senders.
+
+## Deploy
+
+Build using `go build -trimpath .` (Go 1.25 or newer as specified in go.mod), or `docker build -t dploygo-notification-gateway .` using this directory as build context. Deploy one instance behind an HTTPS reverse proxy. Mount a persistent writable volume at /data owned by UID 10001, mount the read-only Firebase service account credential at /run/secrets/fcm.json, and configure:
+
+| Variable | Required | Meaning |
+|---|---|---|
+| PUBLIC_BASE_URL | optional | HTTPS origin (no paths, defaults to https://notify-dploygo.billnice.it) |
+| LISTEN_ADDR | optional | HTTP listen address (default :8080); ingress must terminate HTTPS |
+| STATE_FILE | optional | Docker defaults to /data/state.json; locally ./data/state.json |
+| STATE_ENCRYPTION_KEY | yes | Base64-encoded 32-byte random key; generate with `openssl rand -base64 32`; keep separate from volume and back up securely |
+| FCM_PROJECT_ID | yes | Firebase project linked to the official Android/iOS applications |
+| FCM_CREDENTIALS_FILE | yes | Path to service account JSON; use least-privilege messaging permissions; never commit or embed it |
+| OIDC_ISSUER | management | HTTPS OIDC issuer |
+| OIDC_CLIENT_ID | management | Confidential web client ID |
+| OIDC_CLIENT_SECRET | management | Client secret |
+| OIDC_ADMIN_EMAILS | management | Comma-separated explicit allowlist of verified email addresses |
+| SHOW_REGISTERED_DEVICES | optional | true enables device IDs/platform/timestamps in admin; false by default |
+| MAX_DEVICES | optional | Default 10000 (1–100000); set conservative capacity and monitor volume |
+| ENROLLMENT_TOKEN | optional | At least 32 characters; require X-Enrollment-Token on device registration when set. Do not embed into public apps. |
+
+Register the OIDC redirect URI `https://notify-dploygo.billnice.it/oidc/callback` (or your own origin). All four OIDC settings must be valid together, otherwise startup fails; when none are configured, management and metrics are disabled. The admin session is an opaque HttpOnly Secure SameSite cookie (eight-hour expiry, invalidated on restart). OIDC authorization-code flow verifies issuer, audience, signature, expiry, nonce and verified allowlisted email, with state and PKCE. Revocation POSTs require session and CSRF token. Use OIDC accounts protected by MFA.
+
+Open /admin for aggregate status, queued/success/failed counts, subscriptions and revoke controls. /metrics exposes aggregate Prometheus text to an authenticated OIDC browser session only; for automated scraping use a separately authenticated metrics adapter, not a public metrics route. /healthz and /readyz verify process availability; they do not prove external FCM connectivity.
+
+## Public API
+
+All bodies are application/json, maximum 32 KiB. No access tokens are returned after creation, and responses contain fixed safe errors without input data.
+
+| Method / path | Authentication | Request and response |
+|---|---|---|
+| POST /v1/devices/register | optional enrollment header | `{"pushToken":"FCM registration token","platform":"ios"}` → 201 `{"deviceId":"…","managementToken":"…"}` |
+| PATCH /v1/devices/{deviceId} | management bearer | `{"pushToken":"new FCM token"}` → 204 |
+| DELETE /v1/devices/{deviceId} | management bearer | revoke device and all subscriptions → 204 |
+| POST /v1/devices/{deviceId}/subscriptions | management bearer | `{"name":"your label"}` → 201 `{"subscriptionId":"…","deliveryToken":"…","webhookUrl":"…","pushUrl":"…"}` |
+| GET /v1/devices/{deviceId}/subscriptions/{subscriptionId} | management bearer | `{"status":"active","lastEventAt":"…"}` (timestamp omitted until accepted event) |
+| POST /v1/devices/{deviceId}/subscriptions/{subscriptionId}/test | management bearer | queue local test → 202 |
+| DELETE /v1/devices/{deviceId}/subscriptions/{subscriptionId} | management bearer | revoke subscription → 204 |
+| POST /v1/hooks/dokploy/{subscriptionId} | delivery bearer | Dokploy JSON; normalized generic alert → 202 |
+| POST /v1/push/{subscriptionId} | delivery bearer | `{"title":"Deployment failed","body":"Open DployGo","eventId":"optional stable identifier","type":"build","status":"error"}` → 202 |
+
+Configure the Dokploy Webhook notification provider with the generated webhookUrl, and the custom header `Authorization: Bearer <deliveryToken>`. The JSON adapter intentionally discards event logs, URLs and application names from delivered alert content. If a valid event includes timestamp/type/status/application name or an event identifier, these are hashed for retry deduplication (24 hours). Generic push is for private proxies that filter and provide a concise safe message. Never send secrets in title/body: operating systems may display notification content on a lock screen. FCM data contains only the scoped subscription ID, type/status, and optionally a hashed event ID. The app maps subscription ID to the local instance; there are no caller-controlled navigation URLs.
+
+Example custom proxy request (placeholder tokens only):
+
+```sh
+curl -X POST "$PUSH_URL" \
+  -H "Authorization: Bearer $DELIVERY_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"title":"Build failed","body":"Check local instance","type":"build","status":"error","eventId":"deployment-123:error"}'
+```
+
+A 202 means durably queued, **not confirmed delivered**. A worker retries transient failures (up to five attempts, exponential delay; failed jobs expire after one hour). A definitive unregistered FCM device revokes its registration and queued messages; a rotated token is preserved. Duplicate queued events return 202 status duplicate. Revoke a subscription by deleting it and creating another; this is also credential rotation. In-flight FCM requests may still finish after revocation. Registration of a duplicate token rejects with 409; use the existing management token, or an admin must revoke the orphaned registration before re-enrollment.
+
+## Security and operations
+
+- Device management and per-subscription delivery credentials are 256-bit random tokens stored only as SHA-256 digests. FCM targets and pending notification payloads are AES-256-GCM encrypted, with record IDs as associated data; device uniqueness uses a keyed digest. No Dokploy API keys, raw event logs, service credentials or token plaintext in admin or application logs. Subscription labels/IDs and timestamps remain stored; use generic labels. Keep ingress logs free of sensitive headers and bodies.
+- File-store durability uses atomic replacement and fsync. Run **only one process/replica** per state volume; state is cached in memory and each mutation rewrites bounded data. Use encrypted volume backups together with independently secured encryption key. This is a small-service design, not suitable for high-throughput or horizontally scaled use. For larger loads replace with transactional DB/outbox.
+- Public registration is capped (100/hour global, 30/hour per observed peer IP); API 1200/minute global, 600/minute per peer, management 120/minute per device, delivery 60/hour per subscription. The in-memory counters reset on restart. The reverse proxy is the observed peer; deploy trusted edge/per-client limits before public use, enforce TCP/HTTP body/connection quotas, and protect the origin. Do not trust spoofable client-forwarded IPs. Optional enrollment limits access to trusted deployments; open registration is intentionally account-free but no app attestation is implemented yet. Do not expose unlimited production registration without additional abuse controls or app attestation. Rate limits and capacity are not a guarantee against cloud cost.
+- Queued jobs cap at 10,000, subscriptions per device at 20, and dedup keys at 100,000. FCM delivery and state persistence are not one distributed transaction, so an unexpected crash after delivery may produce a duplicate on restart. No live FCM network or real OIDC identity has been exercised in automated tests. Test with your intended device and IdP after deployment.
+- Keep FCM/APNs credentials exclusively on the gateway; if the user deploys a private relay, the relay should receive only the scoped delivery token/pushUrl. API clients own and refresh their FCM registration token. No Firebase Auth or Firestore needed.

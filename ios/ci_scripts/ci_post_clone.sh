@@ -66,11 +66,23 @@ flutter pub get
 # upload of a marketing version.
 if [ -n "${CI_BUILD_NUMBER:-}" ]; then
   echo "Using Xcode Cloud build number: $CI_BUILD_NUMBER"
-  flutter build ios --release --no-codesign \
+  sh scripts/flutter_build_with_push.sh build ios --release --no-codesign \
     --build-number="$CI_BUILD_NUMBER"
 else
   echo "CI_BUILD_NUMBER is unavailable; using the pubspec build number."
-  flutter build ios --release --no-codesign
+  sh scripts/flutter_build_with_push.sh build ios --release --no-codesign
+fi
+
+# Opt-in only: Xcode Cloud's provisioning profile must already have the
+# Push Notifications capability enabled. Leave existing widget/app entitlements
+# untouched for builds without configured push signing.
+if [ -n "${DPLOYGO_APNS_ENVIRONMENT:-}" ]; then
+  case "$DPLOYGO_APNS_ENVIRONMENT" in
+    development|production) ;;
+    *) echo "DPLOYGO_APNS_ENVIRONMENT must be development or production" >&2; exit 1 ;;
+  esac
+  /usr/libexec/PlistBuddy -c "Set :aps-environment $DPLOYGO_APNS_ENVIRONMENT" ios/Runner/Runner.entitlements 2>/dev/null || \
+    /usr/libexec/PlistBuddy -c "Add :aps-environment string $DPLOYGO_APNS_ENVIRONMENT" ios/Runner/Runner.entitlements
 fi
 
 echo "Flutter iOS build artifacts generated."
