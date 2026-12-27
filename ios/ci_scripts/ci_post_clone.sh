@@ -104,6 +104,17 @@ if [ "${DPLOYGO_APNS_TIME_SENSITIVE:-false}" = true ]; then
     /usr/libexec/PlistBuddy -c "Add :com.apple.developer.usernotifications.time-sensitive bool true" ios/Runner/Runner.entitlements
 fi
 
+# Only for Runner profiles approved by Apple for Critical Alerts.
+if [ "${DPLOYGO_APNS_CRITICAL_ALERTS:-false}" = true ]; then
+  if [ -z "${DPLOYGO_APNS_ENVIRONMENT:-}" ]; then
+    echo "Critical Alerts require DPLOYGO_APNS_ENVIRONMENT" >&2
+    exit 1
+  fi
+  key=com.apple.developer.usernotifications.critical-alerts
+  /usr/libexec/PlistBuddy -c "Set :$key true" ios/Runner/Runner.entitlements 2>/dev/null || \
+    /usr/libexec/PlistBuddy -c "Add :$key bool true" ios/Runner/Runner.entitlements
+fi
+
 sh scripts/check_ios_swiftpm.sh compiled
 echo "Flutter iOS build artifacts generated."
 

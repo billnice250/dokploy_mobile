@@ -19,6 +19,7 @@ class DokployMobileApp extends ConsumerStatefulWidget {
 }
 
 class _DokployMobileAppState extends ConsumerState<DokployMobileApp> {
+  AppLifecycleListener? _permissionListener;
   late final NotificationCoordinator _coordinator;
   late final LiveDataCoordinator _liveData;
   StreamSubscription<String>? _routeSubscription;
@@ -33,6 +34,15 @@ class _DokployMobileAppState extends ConsumerState<DokployMobileApp> {
   @override
   void initState() {
     super.initState();
+    if (PushNotifications.instance.supportsCriticalAlerts) {
+      _permissionListener = AppLifecycleListener(onResume: () async {
+        try {
+          await PushNotifications.instance.syncCriticalAlerts();
+        } catch (_) {
+          // Retry changes to iOS notification settings on the next resume.
+        }
+      });
+    }
     _coordinator = NotificationCoordinator(
       store: ref.read(notificationStoreProvider),
       notifications: LocalNotificationService.instance,
@@ -70,6 +80,7 @@ class _DokployMobileAppState extends ConsumerState<DokployMobileApp> {
 
   @override
   void dispose() {
+    _permissionListener?.dispose();
     _routeSubscription?.cancel();
     _pushTap?.cancel();
     _pushHistory?.cancel();

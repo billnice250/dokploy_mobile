@@ -19,6 +19,7 @@ import (
 )
 
 type device struct {
+	AppleCritical  bool
 	ID             string
 	Platform       string
 	ManagementHash string
@@ -36,6 +37,7 @@ type subscription struct {
 	CriticalEvents []string
 }
 type job struct {
+	AppleCritical  bool
 	ID             string
 	SubscriptionID string
 	DeviceID       string

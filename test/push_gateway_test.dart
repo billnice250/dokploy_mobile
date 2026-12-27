@@ -31,6 +31,21 @@ class _Adapter implements HttpClientAdapter {
 }
 
 void main() {
+  test('Apple critical delivery requires gateway confirmation', () async {
+    final fake = _Adapter('{"deviceId":"device","managementToken":"private"}');
+    final gateway = PushGateway(base: 'https://gateway.example', adapter: fake);
+    final device = await gateway.register('token', 'ios');
+    fake.response = '{}';
+    await expectLater(gateway.refresh(device, 'token', appleCritical: true),
+        throwsA(isA<PushSetupException>()));
+    fake.response = '{"status":"updated"}';
+    await gateway.refresh(device, 'token', appleCritical: true);
+    expect(fake.request!.data, {'pushToken': 'token', 'appleCritical': true});
+    expect(fake.request!.headers['Authorization'], 'Bearer private');
+    await gateway.refresh(device, 'token');
+    expect(fake.request!.data, {'pushToken': 'token'});
+  });
+
   testWidgets('unconfigured demo setup renders safely without Firebase', (tester) async {
     await tester.pumpWidget(ProviderScope(child: MaterialApp(
       home: Scaffold(body: ListView(children: [

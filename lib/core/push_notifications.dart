@@ -21,6 +21,44 @@ class PushNotifications {
   bool get configured => !kIsWeb && (Platform.isIOS || Platform.isAndroid) &&
       [_project, _sender, _apiKey, _appId].every((v) => v.isNotEmpty);
 
+  bool get supportsCriticalAlerts => configured && Platform.isIOS &&
+      const bool.fromEnvironment('DPLOYGO_APNS_CRITICAL_ALERTS');
+
+  bool? _lastCriticalPermission;
+
+  Future<bool> _criticalPermission(FirebaseMessaging messaging) async {
+    if (!supportsCriticalAlerts) return false;
+    final settings = await messaging.getNotificationSettings();
+    return settings.authorizationStatus == AuthorizationStatus.authorized &&
+        settings.criticalAlert == AppleNotificationSetting.enabled;
+  }
+
+  Future<void> refreshDevice(PushGateway gateway, GatewayDevice device,
+      String token) async {
+    final allowed = supportsCriticalAlerts && await _criticalPermission(await _init());
+    await gateway.refresh(device, token, appleCritical: allowed);
+    _lastCriticalPermission = allowed;
+  }
+
+  Future<bool> syncCriticalAlerts({bool request = false}) async {
+    if (!supportsCriticalAlerts) return false;
+    final gateway = PushGateway();
+    final device = await const PushRegistrationStore().device(gateway);
+    if (device == null) return false;
+    final messaging = await _init();
+    if (request) await messaging.requestPermission(criticalAlert: true);
+    final allowed = await _criticalPermission(messaging);
+    if (request || allowed != _lastCriticalPermission) {
+      final token = await messaging.getToken().timeout(const Duration(seconds: 10));
+      if (token == null || token.isEmpty) {
+        throw const PushSetupException('No device push token. Retry push setup.');
+      }
+      await gateway.refresh(device, token, appleCritical: allowed);
+      _lastCriticalPermission = allowed;
+    }
+    return allowed;
+  }
+
   Future<bool> hasActiveDelivery(String instanceId) async {
     if (!configured) return false;
     try {
@@ -115,7 +153,7 @@ class PushNotifications {
       _refresh ??= messaging.onTokenRefresh.listen((token) async {
         try {
           final current = await store.device(gateway);
-          if (current != null) await gateway.refresh(current, token);
+          if (current != null) await refreshDevice(gateway, current, token);
         } catch (_) {}
       });
       _opened ??= FirebaseMessaging.onMessageOpenedApp.listen((message) async {
@@ -129,7 +167,7 @@ class PushNotifications {
         if (await _record(initial, gateway, show: false)) _taps.add(null);
       }
       final token = await messaging.getToken().timeout(const Duration(seconds: 8));
-      if (token != null && token.isNotEmpty) await gateway.refresh(device, token);
+      if (token != null && token.isNotEmpty) await refreshDevice(gateway, device, token);
     } catch (_) {
       // Unconfigured, offline, or revoked gateways cannot prevent launch.
     }

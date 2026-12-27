@@ -18,6 +18,9 @@ if [ "${1:-}" = --local ]; then
   exec "$flutter_bin" "$@" "--dart-define-from-file=$env_file"
 fi
 
+if [ "${DPLOYGO_APNS_CRITICAL_ALERTS:-false}" = true ]; then
+  set -- "$@" "--dart-define=DPLOYGO_APNS_CRITICAL_ALERTS=true"
+fi
 if [ -n "${DPLOYGO_GATEWAY_URL:-}" ]; then
   set -- "$@" "--dart-define=DPLOYGO_GATEWAY_URL=$DPLOYGO_GATEWAY_URL"
 fi

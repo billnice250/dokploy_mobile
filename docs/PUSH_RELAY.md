@@ -137,10 +137,20 @@ Critical-classified pushes use the dedicated Android high-importance notificatio
 channel and iOS Time Sensitive interruption level. Enable the Time Sensitive
 Notifications capability and appropriate app provisioning in Xcode; for Xcode
 Cloud set `DPLOYGO_APNS_TIME_SENSITIVE=true` alongside the APNs environment.
-Users retain control over
-notifications, Focus and Do Not Disturb. This is **not** Apple's Critical Alerts
-entitlement, which requires separate approval and user authorization to override
-silent mode; this implementation never requests that entitlement or bypasses it.
+
+### Apple Critical Alerts (optional)
+
+Deploy the updated gateway first. Request Apple approval for the Runner App ID
+and refresh its signing profiles before setting `DPLOYGO_APNS_CRITICAL_ALERTS=true`
+in Xcode Cloud. Leave it unset for ordinary builds. For local builds enable the
+Critical Alerts capability on Runner in Xcode and add the same flag to `.env.ios`.
+
+After pairing, tap **Allow or check Apple Critical Alerts** and grant the iOS
+permission. Select urgent event categories for each instance. Only those
+events can sound through mute or Focus. Change permission in iOS Settings →
+Notifications → DployGo. The app syncs on startup, resume after a permission
+change, and token refresh. If offline, reopen the app when connected to sync.
+Time Sensitive remains the fallback when permission is off.
 Do not use these notifications as a sole safety-critical monitoring channel.
 
 ## HTTP contract
@@ -153,7 +163,7 @@ particular subscription's delivery bearer only.
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/v1/devices/register` | Register `{pushToken,platform}`; return `deviceId,managementToken` |
-| PATCH | `/v1/devices/{deviceId}` | Update the FCM `pushToken` after rotation |
+| PATCH | `/v1/devices/{deviceId}` | Update `pushToken` and optional `appleCritical` (defaults to false) |
 | DELETE | `/v1/devices/{deviceId}` | Revoke device and subscriptions |
 | POST | `/v1/devices/{deviceId}/subscriptions` | Create `{name,criticalEvents?}`; return `subscriptionId,deliveryToken,webhookUrl,pushUrl` |
 | GET | `/v1/devices/{deviceId}/subscriptions/{subscriptionId}` | Status, optional last-event timestamp and `criticalEvents` |

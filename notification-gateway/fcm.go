@@ -17,6 +17,7 @@ import (
 )
 
 type notification struct {
+	AppleCritical  bool   `json:"-"`
 	Title          string `json:"title"`
 	Body           string `json:"body"`
 	EventID        string `json:"eventId,omitempty"`
@@ -86,7 +87,12 @@ func fcmMessage(target string, n notification) map[string]any {
 	msg := map[string]any{"token": target, "notification": map[string]string{"title": n.Title, "body": n.Body}, "data": data}
 	if n.Critical {
 		msg["android"] = map[string]any{"priority": "HIGH", "notification": map[string]string{"channel_id": "dploygo_critical", "sound": "default"}}
-		msg["apns"] = map[string]any{"headers": map[string]string{"apns-priority": "10", "apns-push-type": "alert"}, "payload": map[string]any{"aps": map[string]string{"interruption-level": "time-sensitive", "sound": "default"}}}
+		aps := map[string]any{"interruption-level": "time-sensitive", "sound": "default"}
+		if n.AppleCritical {
+			aps["interruption-level"] = "critical"
+			aps["sound"] = map[string]any{"critical": 1, "name": "default"}
+		}
+		msg["apns"] = map[string]any{"headers": map[string]string{"apns-priority": "10", "apns-push-type": "alert"}, "payload": map[string]any{"aps": aps}}
 	}
 	return map[string]any{"message": msg}
 }

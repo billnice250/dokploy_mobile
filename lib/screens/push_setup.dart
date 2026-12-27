@@ -156,7 +156,7 @@ class _PushSetupCardState extends ConsumerState<PushSetupCard> {
         rethrow;
       }
     } else {
-      await gateway.refresh(device, deviceToken);
+      await PushNotifications.instance.refreshDevice(gateway, device, deviceToken);
     }
     if (!_active(id)) return;
     var sub = _sub ?? await _store.subscription(gateway, id);
@@ -282,7 +282,7 @@ class _PushSetupCardState extends ConsumerState<PushSetupCard> {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const SizedBox(height: 12),
       Text('Critical alerts', style: Theme.of(context).textTheme.titleSmall),
-      const Text('Optional high-priority alerts. Android uses a separate high-importance notification channel; Do Not Disturb stays under system control. iOS requests Time Sensitive delivery when supported, never Apple Critical Alerts. Polling remains normal priority.'),
+      const Text('Optional high-priority alerts. Android uses a separate high-importance notification channel; Do Not Disturb stays under system control. iOS uses Time Sensitive delivery unless Apple Critical Alerts are authorized. Polling remains normal priority.'),
       if (sub != null && !_policyLoaded)
         const Text('Policy not confirmed. Refresh gateway status to edit.'),
       if (manualConfirmation)
@@ -394,6 +394,20 @@ class _PushSetupCardState extends ConsumerState<PushSetupCard> {
         ],
         if (sub != null) ...[
           Text(sub.installed ? 'Webhook configured • local alerts paused' : 'Paired • manual setup may be needed'),
+          if (device != null && PushNotifications.instance.supportsCriticalAlerts) ...[
+            const Text('Apple Critical Alerts can sound even when your iPhone is muted or Focus is on. Permission applies to selected critical events across all instances on this device.'),
+            OutlinedButton(
+              onPressed: _busy ? null : () => _run((id) async {
+                final allowed = await PushNotifications.instance
+                    .syncCriticalAlerts(request: true);
+                if (!_active(id)) return;
+                setState(() => _notice = allowed
+                    ? 'Apple Critical Alerts authorized. Select critical events below.'
+                    : 'Critical Alerts are off. Check Settings → Notifications → DployGo. Selected events remain Time Sensitive.');
+              }),
+              child: const Text('Allow or check Apple Critical Alerts'),
+            ),
+          ],
           if (!sub.installed)
             OutlinedButton(
               onPressed: _busy || gateway == null || device == null

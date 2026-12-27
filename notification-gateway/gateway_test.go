@@ -334,7 +334,7 @@ func TestFCMCriticalPayload(t *testing.T) {
 		}
 	}
 	if strings.Contains(text, `"interruption-level":"critical"`) || strings.Contains(text, `"critical":1`) {
-		t.Fatal("true Apple critical alert is prohibited")
+		t.Fatal("missing device opt-in must retain Time Sensitive delivery")
 	}
 }
 
@@ -386,4 +386,26 @@ func TestExpiredCriticalWorkIsNotDelivered(t *testing.T) {
 	if f.count != 0 || len(g.s.data.Jobs) != 0 || g.s.data.Failed != 1 {
 		t.Fatal("expired work should be discarded and counted")
 	}
+}
+
+func TestAppleCriticalAuthorization(t *testing.T) {
+	g, f, h := fixture(t)
+	d, m, s, v := registerFixture(t, h)
+	path := "/v1/devices/" + d
+	optIn := `{"pushToken":"` + target + `","appleCritical":true}`
+	request(t, h, "PATCH", path, v, optIn, 404)
+	request(t, h, "PATCH", path, m, optIn, 200)
+	send := func(title string, want bool) {
+		request(t, h, "POST", "/v1/push/"+s, v, `{"title":"`+title+`","type":"build","status":"error","body":"failed","appleCritical":true}`, 202)
+		g.deliverOne(context.Background())
+		b, _ := json.Marshal(fcmMessage(target, f.n))
+		if strings.Contains(string(b), `"interruption-level":"critical"`) != want || strings.Contains(string(b), `"critical":1`) != want {
+			t.Fatal(string(b))
+		}
+	}
+	send("No category", false)
+	request(t, h, "PATCH", path+"/subscriptions/"+s, m, `{"criticalEvents":["deployment_failure"]}`, 200)
+	send("Allowed", true)
+	request(t, h, "PATCH", path, m, `{"pushToken":"`+target+`"}`, 204)
+	send("Revoked", false)
 }

@@ -246,7 +246,8 @@ func (g *gateway) storeError(w http.ResponseWriter, e error) {
 }
 func (g *gateway) refresh(w http.ResponseWriter, r *http.Request) {
 	var p struct {
-		PushToken string `json:"pushToken"`
+		AppleCritical bool   `json:"appleCritical"`
+		PushToken     string `json:"pushToken"`
 	}
 	if !decode(w, r, &p) {
 		return
@@ -272,6 +273,7 @@ func (g *gateway) refresh(w http.ResponseWriter, r *http.Request) {
 				return errDeviceExists
 			}
 		}
+		d.AppleCritical = d.Platform == "ios" && p.AppleCritical
 		d.Target = target
 		d.TargetHash = hash
 		s.Devices[id] = d
@@ -279,6 +281,10 @@ func (g *gateway) refresh(w http.ResponseWriter, r *http.Request) {
 	})
 	if e != nil {
 		g.storeError(w, e)
+		return
+	}
+	if p.AppleCritical {
+		jsonOut(w, 200, map[string]string{"status": "updated"})
 		return
 	}
 	w.WriteHeader(204)
@@ -613,7 +619,7 @@ func (g *gateway) queue(w http.ResponseWriter, r *http.Request, n notification, 
 		if n.Critical {
 			admittedEvent = event
 		}
-		s.Jobs[jID] = job{ID: jID, DeviceID: sub.DeviceID, SubscriptionID: id, Payload: payload, CreatedAt: now, Due: now, Critical: n.Critical, CriticalEvent: admittedEvent}
+		s.Jobs[jID] = job{ID: jID, DeviceID: sub.DeviceID, SubscriptionID: id, Payload: payload, CreatedAt: now, Due: now, Critical: n.Critical, CriticalEvent: admittedEvent, AppleCritical: n.Critical && s.Devices[sub.DeviceID].AppleCritical}
 		sub.LastEventAt = now
 		s.Subscriptions[id] = sub
 		return nil
@@ -698,6 +704,8 @@ func (g *gateway) deliverOne(ctx context.Context) {
 		sub, subOK := g.s.data.Subscriptions[selected.SubscriptionID]
 		_, jobOK := g.s.data.Jobs[selected.ID]
 		n.Critical = n.Critical && subOK && time.Since(selected.CreatedAt) < time.Hour && slices.Contains(sub.CriticalEvents, criticalEvent(n.Type, n.Status, n.AlertType))
+		current := g.s.data.Devices[selected.DeviceID]
+		n.AppleCritical = selected.AppleCritical && n.Critical && current.Platform == "ios" && current.AppleCritical && current.TargetHash == d.TargetHash
 		g.s.mu.Unlock()
 		if !subOK || !jobOK {
 			return

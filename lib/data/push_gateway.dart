@@ -161,8 +161,15 @@ class PushGateway {
   Future<GatewayDevice> register(String token, String platform, {String? enrollmentToken}) async =>
       GatewayDevice.fromJson(await _request('POST', '/v1/devices/register',
         body: {'pushToken': token, 'platform': platform}, enrollmentToken: enrollmentToken));
-  Future<void> refresh(GatewayDevice device, String pushToken) async {
-    await _request('PATCH', _device(device), device: device, body: {'pushToken': pushToken});
+  Future<void> refresh(GatewayDevice device, String pushToken,
+      {bool appleCritical = false}) async {
+    final result = await _request('PATCH', _device(device), device: device, body: {
+      'pushToken': pushToken,
+      if (appleCritical) 'appleCritical': true,
+    });
+    if (appleCritical && result['status'] != 'updated') {
+      throw const PushSetupException('Update the gateway to support Apple Critical Alerts.');
+    }
   }
   void validateSubscription(GatewaySubscription sub) {
     final prefix = base.path.replaceFirst(RegExp(r'/+$'), '');
