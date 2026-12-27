@@ -1,0 +1,11 @@
+services:
+  notification-gateway:
+    environment:
+      FCM_CREDENTIALS_FILE: /run/secrets/fcm.json
+    volumes:
+      - type: bind
+        source: ${FCM_HOST_FILE:-./fcm.json}
+        target: /run/secrets/fcm.json
+        read_only: true
+        bind:
+          create_host_path: false

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -37,13 +38,27 @@ type fcm struct {
 	project string
 }
 
-func newFCM(ctx context.Context, project, path string) (sender, error) {
-	if !regexp.MustCompile(`^[a-z][a-z0-9-]{4,62}$`).MatchString(project) || path == "" {
-		return nil, errors.New("FCM_PROJECT_ID and FCM_CREDENTIALS_FILE required")
+func newFCM(ctx context.Context, project, path, encoded string) (sender, error) {
+	if !regexp.MustCompile(`^[a-z][a-z0-9-]{4,62}$`).MatchString(project) {
+		return nil, errors.New("missing or invalid FCM_PROJECT_ID")
 	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil, errors.New("read FCM service account file failed")
+	var raw []byte
+	var err error
+	switch {
+	case encoded != "" && path != "":
+		return nil, errors.New("set only one of FCM_CREDENTIALS_BASE64 or FCM_CREDENTIALS_FILE")
+	case encoded != "":
+		raw, err = base64.StdEncoding.DecodeString(encoded)
+		if err != nil {
+			return nil, errors.New("invalid FCM_CREDENTIALS_BASE64 encoding")
+		}
+	case path != "":
+		raw, err = os.ReadFile(path)
+		if err != nil {
+			return nil, errors.New("read FCM service account file failed")
+		}
+	default:
+		return nil, errors.New("FCM_CREDENTIALS_BASE64 or FCM_CREDENTIALS_FILE required")
 	}
 	cfg, err := google.JWTConfigFromJSON(raw, "https://www.googleapis.com/auth/firebase.messaging")
 	if err != nil {

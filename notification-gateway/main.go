@@ -68,7 +68,7 @@ func run() error {
 	if e != nil {
 		return errors.New("open gateway storage failed")
 	}
-	f, e := newFCM(ctx, os.Getenv("FCM_PROJECT_ID"), os.Getenv("FCM_CREDENTIALS_FILE"))
+	f, e := newFCM(ctx, os.Getenv("FCM_PROJECT_ID"), os.Getenv("FCM_CREDENTIALS_FILE"), os.Getenv("FCM_CREDENTIALS_BASE64"))
 	if e != nil {
 		return e
 	}

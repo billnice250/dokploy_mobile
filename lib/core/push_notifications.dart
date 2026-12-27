@@ -146,8 +146,10 @@ class PushNotifications {
         if (!existing.any((item) => item.id == event.id)) {
           await notifications.add(event);
           _history.add(profile.id);
-          if (show) await LocalNotificationService.instance.show(event,
+          if (show) {
+            await LocalNotificationService.instance.show(event,
             critical: message.data['critical'] == 'true');
+          }
         }
         return true;
       }

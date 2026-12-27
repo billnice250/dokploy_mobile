@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>API_KEY</key>
+	<string>AIzaSyBOj9kchjK5jbYTv65aIUw-Wgm7M40Lj-o</string>
+	<key>GCM_SENDER_ID</key>
+	<string>632331667273</string>
+	<key>PLIST_VERSION</key>
+	<string>1</string>
+	<key>BUNDLE_ID</key>
+	<string>it.billnice.apps.dokploy</string>
+	<key>PROJECT_ID</key>
+	<string>dploy-go</string>
+	<key>STORAGE_BUCKET</key>
+	<string>dploy-go.firebasestorage.app</string>
+	<key>IS_ADS_ENABLED</key>
+	<false></false>
+	<key>IS_ANALYTICS_ENABLED</key>
+	<false></false>
+	<key>IS_APPINVITE_ENABLED</key>
+	<true></true>
+	<key>IS_GCM_ENABLED</key>
+	<true></true>
+	<key>IS_SIGNIN_ENABLED</key>
+	<true></true>
+	<key>GOOGLE_APP_ID</key>
+	<string>1:632331667273:ios:47a489c86d3ed2bd0b3c98</string>
+</dict>
+</plist>

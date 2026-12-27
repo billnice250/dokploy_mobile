@@ -6,11 +6,11 @@ One deployable Go service, with an embedded HTML management dashboard and a Dokp
 
 ### Docker Compose and Dokploy
 
-In Dokploy, select the repository and set the Compose path to `./notification-gateway/compose.yaml`. Copy the settings from `.env.example` into the deployment environment. Set `FCM_HOST_FILE` to an absolute path on the Docker host outside the checkout. The Firebase JSON file must already exist and be readable by UID 10001. Set `FCM_PROJECT_ID` and generate `STATE_ENCRYPTION_KEY` once with `openssl rand -base64 32`. Back up this key separately and keep it unchanged across deployments.
+In Dokploy, select the repository and set the Compose path to `./notification-gateway/compose.yaml`. Copy the settings from `.env.example` into the deployment environment. Set `FCM_CREDENTIALS_BASE64` to the entire Firebase service account JSON encoded as one line. On macOS, run `openssl base64 -A -in fcm.json | pbcopy` and paste into Dokploy. Treat this value as a secret. Set `FCM_PROJECT_ID` and generate `STATE_ENCRYPTION_KEY` once with `openssl rand -base64 32`. Back up this key separately and keep it unchanged across deployments.
 
 Route your HTTPS domain to service `notification-gateway` on HTTP port `8080`. Set `PUBLIC_BASE_URL` to the matching HTTPS origin. Compose publishes no host port. Keep one replica and stop the old instance before starting a replacement against the same volume.
 
-For standalone Compose, run from this directory. Put the Firebase credential in `./fcm.json` or configure its host path.
+For standalone Compose, run from this directory.
 
 ```sh
 cp -n .env.example .env
@@ -20,11 +20,13 @@ docker compose up -d --build --wait
 docker compose exec notification-gateway wget -qO- http://127.0.0.1:8080/readyz
 ```
 
+For file-based deployments, leave `FCM_CREDENTIALS_BASE64` empty and run `docker compose -f compose.yaml -f compose.file.yaml up -d --build --wait`. The override mounts `FCM_HOST_FILE` (default `./fcm.json`) read-only. Ensure UID 10001 can read it. In Dokploy you can instead mount the file at `/run/secrets/fcm.json` and set `FCM_CREDENTIALS_FILE` in the container environment.
+
 Connect your reverse proxy to the Compose network. The named volume `gateway-data` stores registrations and queued notifications. Avoid `docker compose down -v` unless you intend to erase that state.
 
 ### Build and configuration
 
-Build using `go build -trimpath .` (Go 1.25 or newer as specified in go.mod), or `docker build -t dploygo-notification-gateway .` using this directory as build context. Deploy one instance behind an HTTPS reverse proxy. Mount a persistent writable volume at /data owned by UID 10001, mount the read-only Firebase service account credential at /run/secrets/fcm.json, and configure:
+Build using `go build -trimpath .` (Go 1.25 or newer as specified in go.mod), or `docker build -t dploygo-notification-gateway .` using this directory as build context. Deploy one instance behind an HTTPS reverse proxy. Mount a persistent writable volume at /data owned by UID 10001, and configure:
 
 | Variable | Required | Meaning |
 |---|---|---|
@@ -33,7 +35,8 @@ Build using `go build -trimpath .` (Go 1.25 or newer as specified in go.mod), or
 | STATE_FILE | optional | Docker defaults to /data/state.json; locally ./data/state.json |
 | STATE_ENCRYPTION_KEY | yes | Base64-encoded 32-byte random key; generate with `openssl rand -base64 32`; keep separate from volume and back up securely |
 | FCM_PROJECT_ID | yes | Firebase project linked to the official Android/iOS applications |
-| FCM_CREDENTIALS_FILE | yes | Path to service account JSON; use least-privilege messaging permissions; never commit or embed it |
+| FCM_CREDENTIALS_BASE64 | one of two | Standard base64 of the entire service account JSON |
+| FCM_CREDENTIALS_FILE | one of two | Path to service account JSON; use least-privilege messaging permissions; never commit or embed it |
 | OIDC_ISSUER | management | HTTPS OIDC issuer |
 | OIDC_CLIENT_ID | management | Confidential web client ID |
 | OIDC_CLIENT_SECRET | management | Client secret |

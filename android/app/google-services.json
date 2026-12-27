@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "632331667273",
+    "project_id": "dploy-go",
+    "storage_bucket": "dploy-go.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:632331667273:android:26b6c5fe0259af590b3c98",
+        "android_client_info": {
+          "package_name": "it.billnice.apps.dokploy"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDXDbShplDOGqCEd3soLZ8f360JtM8WFBM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

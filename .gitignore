@@ -14,6 +14,7 @@ android/keystore.p12
 android/signing-secrets.env.secret
 ios/Pods/
 .env
+*.env
 *.log
 .env.secret
 *.DS_Store
@@ -24,3 +25,5 @@ lib/.DS_Store
 
 # Local standalone preview signing key
 preview.p12
+.env.android
+.env.ios

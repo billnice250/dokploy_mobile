@@ -36,6 +36,22 @@ Firebase Admin credential files, APNs signing keys, or device/relay access token
 belongs in the mobile application or source repository.
 
 Client Firebase options are public application configuration, **not server keys**.
+### Local builds
+
+Keep the five client settings listed below in ignored root files `.env.android`
+and `.env.ios` as plain `KEY=value` lines without `export`. Use the matching
+platform API key and app ID. Everything in these files becomes a Dart define.
+Keep server credentials and signing settings out of both files.
+
+Run `make android` (release APK), `make appbundle` (Play), or `make ios`
+(release IPA). For development use `make run-android DEVICE=emulator-5554`
+or `make run-ios DEVICE=<device-id>` with an ID from Flutter devices.
+These targets use `sh scripts/flutter_build_with_push.sh --local android`
+or `--local ios` followed by Flutter arguments. They prefer the project FVM
+SDK and accept `FLUTTER=/path/to/flutter`. Configure local APNs in Xcode.
+
+### Environment-based builds
+
 Use `scripts/flutter_build_with_push.sh` for both platforms. It forwards these
 environment values as Dart defines:
 
