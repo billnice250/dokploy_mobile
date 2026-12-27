@@ -6,6 +6,9 @@ help:
 
 android:
 	$(push) android build apk --release $(ARGS)
+	
+apk:
+	$(push) android build apk --release $(ARGS)
 
 appbundle:
 	$(push) android build appbundle --release $(ARGS)
