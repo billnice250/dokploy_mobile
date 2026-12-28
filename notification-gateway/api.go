@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"slices"
@@ -95,11 +96,44 @@ func jsonOut(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 func problem(w http.ResponseWriter, status int, message string) {
+	if result, ok := w.(*apiResponse); ok {
+		result.reason = message
+	}
 	jsonOut(w, status, map[string]string{"error": message})
 }
+
+// Only log the mux's route template, never URL paths, headers, IPs or bodies.
+type apiResponse struct {
+	http.ResponseWriter
+	status int
+	reason string
+}
+
+func (w *apiResponse) WriteHeader(status int) {
+	w.status = status
+	w.ResponseWriter.WriteHeader(status)
+}
+
 func (g *gateway) api(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		g.requests.Add(1)
+		start := time.Now()
+		requestID, _ := randomToken(12)
+		w.Header().Set("X-Request-ID", requestID)
+		result := &apiResponse{ResponseWriter: w, status: 200}
+		w = result
+		defer func() {
+			level := slog.LevelInfo
+			if result.status >= 400 {
+				level = slog.LevelWarn
+			} else if r.Method == http.MethodGet {
+				level = slog.LevelDebug
+			}
+			slog.Log(r.Context(), level, "gateway request",
+				"request_id", requestID, "route", r.Pattern,
+				"status", result.status, "reason", result.reason,
+				"duration_ms", time.Since(start).Milliseconds())
+		}()
 		if g.storageFailed.Load() {
 			problem(w, 503, "unavailable")
 			return
@@ -241,6 +275,7 @@ func (g *gateway) storeError(w http.ResponseWriter, e error) {
 		problem(w, 429, "capacity_limited")
 	default:
 		g.storageFailed.Store(true)
+		slog.Error("gateway storage write failed")
 		problem(w, 503, "unavailable")
 	}
 }
@@ -464,6 +499,8 @@ func (g *gateway) hook(w http.ResponseWriter, r *http.Request) {
 		Timestamp       string `json:"timestamp"`
 		EventID         string `json:"eventId"`
 		ApplicationName string `json:"applicationName"`
+		ApplicationType string `json:"applicationType"`
+		ProjectName     string `json:"projectName"`
 	}
 	if !decode(w, r, &p) {
 		return
@@ -474,9 +511,9 @@ func (g *gateway) hook(w http.ResponseWriter, r *http.Request) {
 	}
 	title := "Dokploy notification"
 	body := "Open DployGo to view details."
-	typ := strings.ToLower(p.Type)
-	status := strings.ToLower(p.Status)
-	alertType := strings.ToLower(p.AlertType)
+	typ := strings.ToLower(strings.TrimSpace(p.Type))
+	status := strings.ToLower(strings.TrimSpace(p.Status))
+	alertType := strings.ToLower(strings.TrimSpace(p.AlertType))
 	// Dokploy 0.32 uses type=error/success for both DB and volume backups;
 	// identify by structural fields from the actual custom webhook adapters.
 	// Reject ambiguous combinations as ordinary notifications.
@@ -539,13 +576,65 @@ func (g *gateway) hook(w http.ResponseWriter, r *http.Request) {
 	}
 	if p.Type == "" && p.Status == "" && strings.Contains(strings.ToLower(p.Title), "test") {
 		title = "Dokploy test notification"
+		typ = "test"
 	}
+	// The native Dokploy v0.32 webhook explicitly supplies these display
+	// names. Keep them bounded and never include raw messages/errors/URLs.
+	// Generic proxy senders remain responsible for their own redaction.
+	var subject, detail string
+	switch typ {
+	case "build", "database-backup", "volume-backup":
+		subject = clean(p.ApplicationName, 65)
+		if typ == "database-backup" {
+			if subject == "" {
+				subject = clean(p.DatabaseName, 65)
+			} else if p.DatabaseName != p.ApplicationName {
+				detail = displayField("Database", p.DatabaseName)
+			}
+		} else if typ == "volume-backup" {
+			if subject == "" {
+				subject = clean(p.VolumeName, 65)
+			} else if p.VolumeName != p.ApplicationName {
+				detail = displayField("Volume", p.VolumeName)
+			}
+		}
+		project := displayField("Project", p.ProjectName)
+		if project != "" {
+			if detail != "" {
+				detail += " · "
+			}
+			detail += project
+		}
+	case "cpu", "memory", "server-threshold":
+		subject = clean(p.ServerName, 65)
+	}
+	if subject != "" {
+		title = subject + " · " + title
+	}
+	if detail != "" {
+		body = detail + ". Open DployGo to view details."
+	}
+
 	eventID := p.EventID
-	// Deduplicate retries without storing app names/timestamps or raw event data.
+	// Deduplicate retries without storing identity fields in the Seen index.
 	if eventID == "" && p.Timestamp != "" {
-		eventID = tokenHash(p.Timestamp + "\x00" + p.Type + "\x00" + p.Status + "\x00" + p.ApplicationName + "\x00" + p.DatabaseName + "\x00" + p.VolumeName + "\x00" + p.AlertType + "\x00" + p.ServerName)
+		// Include project and application type: two apps can share a name
+		// and finish at the same timestamp in separate projects.
+		fields, _ := json.Marshal([]string{p.Timestamp, p.Type, p.Status,
+			p.ProjectName, p.ApplicationName, p.ApplicationType, p.DatabaseType,
+			p.DatabaseName, p.VolumeName, p.ServiceType, p.AlertType, p.ServerName})
+		eventID = tokenHash(string(fields))
 	}
+	slog.Debug("Dokploy event classified", "request_id", w.Header().Get("X-Request-ID"),
+		"event_type", typ, "event_status", status, "has_subject", subject != "",
+		"has_project", clean(p.ProjectName, 65) != "")
 	g.queue(w, r, notification{Title: title, Body: body, Type: typ, Status: status, AlertType: alertType, EventID: eventID}, false)
+}
+func displayField(label, value string) string {
+	if name := clean(value, 65); name != "" {
+		return label + ": " + name
+	}
+	return ""
 }
 func (g *gateway) test(w http.ResponseWriter, r *http.Request) {
 	g.queue(w, r, notification{Title: "DployGo test notification", Body: "Your push notification gateway is working.", Type: "test"}, true)
@@ -581,9 +670,6 @@ func (g *gateway) queue(w http.ResponseWriter, r *http.Request, n notification, 
 			return errNotFound
 		}
 		sub := s.Subscriptions[id]
-		if !g.limit.allow("sub:"+id, 60, time.Hour) {
-			return errLimit
-		}
 		now := time.Now().UTC()
 		for k, t := range s.Seen {
 			if now.Sub(t) > 24*time.Hour {
@@ -601,6 +687,10 @@ func (g *gateway) queue(w http.ResponseWriter, r *http.Request, n notification, 
 			s.Seen[key] = now
 		}
 		if len(s.Jobs) >= 10000 {
+			return errLimit
+		}
+		// A duplicate retry does not consume quota for a distinct event.
+		if !g.limit.allow("sub:"+id, 60, time.Hour) {
 			return errLimit
 		}
 		event := criticalEvent(n.Type, n.Status, n.AlertType)
@@ -626,6 +716,7 @@ func (g *gateway) queue(w http.ResponseWriter, r *http.Request, n notification, 
 	})
 	if errors.Is(e, errDuplicate) {
 		g.dedup.Add(1)
+		slog.Info("notification duplicate", "request_id", w.Header().Get("X-Request-ID"), "event_type", n.Type, "event_status", n.Status)
 		jsonOut(w, 202, map[string]string{"status": "duplicate"})
 		return
 	}
@@ -634,7 +725,9 @@ func (g *gateway) queue(w http.ResponseWriter, r *http.Request, n notification, 
 		return
 	}
 	g.accepted.Add(1)
-	jsonOut(w, 202, map[string]string{"status": "queued"})
+	slog.Info("notification queued", "request_id", w.Header().Get("X-Request-ID"), "job_id", jID,
+		"event_type", n.Type, "event_status", n.Status, "critical", n.Critical)
+	jsonOut(w, 202, map[string]string{"status": "queued", "jobId": jID})
 }
 func (g *gateway) worker(ctx context.Context) {
 	ticker := time.NewTicker(100 * time.Millisecond)
@@ -683,6 +776,9 @@ func (g *gateway) deliverOne(ctx context.Context) {
 			return nil
 		}); err != nil {
 			g.storageFailed.Store(true)
+			slog.Error("notification expiry persistence failed", "job_id", selected.ID)
+		} else {
+			slog.Warn("notification expired", "job_id", selected.ID)
 		}
 		return
 	}
@@ -708,12 +804,18 @@ func (g *gateway) deliverOne(ctx context.Context) {
 		n.AppleCritical = selected.AppleCritical && n.Critical && current.Platform == "ios" && current.AppleCritical && current.TargetHash == d.TargetHash
 		g.s.mu.Unlock()
 		if !subOK || !jobOK {
+			slog.Info("notification cancelled", "job_id", selected.ID)
 			return
 		}
+		slog.Info("notification sending", "job_id", selected.ID, "platform", d.Platform,
+			"event_type", n.Type, "event_status", n.Status, "attempt", selected.Attempts+1,
+			"critical", n.Critical, "apple_critical", n.AppleCritical)
 		call, cancel := context.WithTimeout(ctx, 15*time.Second)
 		e = g.fcm.send(call, target, n)
 		cancel()
 	}
+	action := "cancelled"
+	var nextAttempt time.Time
 	persistErr := g.s.change(func(s *state) error {
 		j, ok := s.Jobs[selected.ID]
 		if !ok {
@@ -722,27 +824,42 @@ func (g *gateway) deliverOne(ctx context.Context) {
 		if e == nil {
 			delete(s.Jobs, j.ID)
 			s.Delivered++
+			action = "accepted_by_fcm"
 			return nil
 		}
 		j.Attempts++
 		if errors.Is(e, errUnregistered) {
 			// Token may have been refreshed while this job was in flight.
-			if current := s.Devices[d.ID]; current.Target == d.Target {
+			if current := s.Devices[d.ID]; current.TargetHash == d.TargetHash {
 				revokeDevice(s, d.ID)
 				s.Failed++
+				action = "device_unregistered"
 				return nil
 			}
 		}
 		if errors.Is(e, errPermanent) || j.Attempts >= 5 || time.Since(j.CreatedAt) > time.Hour {
 			delete(s.Jobs, j.ID)
 			s.Failed++
+			action = "dropped"
 			return nil
 		}
 		j.Due = time.Now().Add(time.Duration(1<<j.Attempts) * 15 * time.Second)
 		s.Jobs[j.ID] = j
+		action = "retry_scheduled"
+		nextAttempt = j.Due
 		return nil
 	})
 	if persistErr != nil {
 		g.storageFailed.Store(true)
+		slog.Error("delivery result persistence failed", "job_id", selected.ID)
+		return
 	}
+	statusCode, code := deliveryDiagnostic(e)
+	level := slog.LevelInfo
+	if e != nil {
+		level = slog.LevelWarn
+	}
+	slog.Log(ctx, level, "notification delivery result", "job_id", selected.ID,
+		"result", action, "attempt", selected.Attempts+1, "fcm_http_status", statusCode,
+		"fcm_code", code, "next_attempt", nextAttempt)
 }

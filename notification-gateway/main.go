@@ -52,6 +52,12 @@ func settings() (config, []byte, error) {
 	return c, k, nil
 }
 func main() {
+	var level slog.Level
+	if err := level.UnmarshalText([]byte(env("LOG_LEVEL", "INFO"))); err != nil {
+		slog.Error("invalid LOG_LEVEL (use DEBUG, INFO, WARN or ERROR)")
+		os.Exit(1)
+	}
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level})))
 	if err := run(); err != nil {
 		slog.Error("gateway startup or shutdown failed", "error", err.Error())
 		os.Exit(1)
@@ -87,7 +93,10 @@ func run() error {
 		defer cancel()
 		_ = srv.Shutdown(stop)
 	}()
-	slog.Info("gateway started")
+	s.mu.Lock()
+	slog.Info("gateway started", "registered_devices", len(s.data.Devices),
+		"subscriptions", len(s.data.Subscriptions), "pending_jobs", len(s.data.Jobs))
+	s.mu.Unlock()
 	if e = srv.ListenAndServe(); !errors.Is(e, http.ErrServerClosed) {
 		return errors.New("gateway server failed")
 	}

@@ -85,7 +85,7 @@ func TestGatewayLifecycle(t *testing.T) {
 		t.Fatal("duplicate job")
 	}
 	b, _ := os.ReadFile(g.s.file)
-	for _, secret := range []string{target, management, delivery, "secret-test-log", "private.example"} {
+	for _, secret := range []string{target, management, delivery, "secret-test-log", "private.example", "private · Deployment failed"} {
 		if bytes.Contains(b, []byte(secret)) {
 			t.Fatal("secret leaked to durable state")
 		}
@@ -100,7 +100,7 @@ func TestGatewayLifecycle(t *testing.T) {
 	}
 	g.s = reload
 	g.deliverOne(context.Background())
-	if f.count != 1 || f.target != target || f.n.Title != "Deployment failed" || f.n.SubscriptionID != s || strings.Contains(f.n.Body, "secret") {
+	if f.count != 1 || f.target != target || f.n.Title != "private · Deployment failed" || f.n.SubscriptionID != s || strings.Contains(f.n.Body, "secret") {
 		t.Fatalf("bad normalized delivery: %+v", f.n)
 	}
 	if len(g.s.data.Jobs) != 0 || g.s.data.Delivered != 1 {

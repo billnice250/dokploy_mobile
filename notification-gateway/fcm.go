@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"regexp"
@@ -33,6 +34,79 @@ type sender interface {
 
 var errUnregistered = errors.New("FCM device unregistered")
 var errPermanent = errors.New("FCM message rejected")
+
+// Preserve classification for the retry worker, not provider error messages
+// (those may contain registration tokens, request contents or credentials).
+type fcmFailure struct {
+	status int
+	code   string
+	cause  error
+}
+
+func (e *fcmFailure) Error() string { return "FCM delivery failed: " + e.code }
+func (e *fcmFailure) Unwrap() error { return e.cause }
+
+func deliveryDiagnostic(err error) (int, string) {
+	var failure *fcmFailure
+	switch {
+	case err == nil:
+		return 0, "accepted"
+	case errors.As(err, &failure):
+		return failure.status, failure.code
+	case errors.Is(err, errUnregistered):
+		return 0, "UNREGISTERED"
+	case errors.Is(err, errPermanent):
+		return 0, "permanent_failure"
+	default:
+		return 0, "delivery_failed"
+	}
+}
+
+func fcmErrorCode(v string) string {
+	switch v {
+	case "UNREGISTERED", "INVALID_ARGUMENT", "SENDER_ID_MISMATCH",
+		"QUOTA_EXCEEDED", "UNAVAILABLE", "INTERNAL", "THIRD_PARTY_AUTH_ERROR",
+		"APNS_AUTH_ERROR", "UNAUTHENTICATED", "PERMISSION_DENIED",
+		"NOT_FOUND", "RESOURCE_EXHAUSTED", "DEADLINE_EXCEEDED":
+		return v
+	default:
+		return ""
+	}
+}
+
+func responseFailure(status int, body io.Reader) error {
+	var payload struct {
+		Error struct {
+			Status  string `json:"status"`
+			Details []struct {
+				ErrorCode string `json:"errorCode"`
+			} `json:"details"`
+		} `json:"error"`
+	}
+	// Only inspect structured error codes. Never log the body or message field.
+	code := ""
+	if json.NewDecoder(io.LimitReader(body, 16384)).Decode(&payload) == nil {
+		for _, detail := range payload.Error.Details {
+			if safe := fcmErrorCode(detail.ErrorCode); safe != "" {
+				code = safe
+				break
+			}
+		}
+		if code == "" {
+			code = fcmErrorCode(payload.Error.Status)
+		}
+	}
+	var cause error
+	if status == http.StatusNotFound && code == "UNREGISTERED" {
+		cause = errUnregistered
+	} else if status == http.StatusBadRequest {
+		cause = errPermanent
+	}
+	if code == "" {
+		code = "http_error"
+	}
+	return &fcmFailure{status: status, code: code, cause: cause}
+}
 
 type fcm struct {
 	client  *http.Client
@@ -85,15 +159,21 @@ func fcmMessage(target string, n notification) map[string]any {
 		data["eventId"] = n.EventID
 	}
 	msg := map[string]any{"token": target, "notification": map[string]string{"title": n.Title, "body": n.Body}, "data": data}
+	// All these are user-visible alerts, not silent background updates.
+	// Request timely transport, while reserving interruption level/channel
+	// and system-critical sound exclusively for the opted-in events.
+	android := map[string]any{"priority": "HIGH", "notification": map[string]string{"sound": "default"}}
+	aps := map[string]any{"sound": "default"}
 	if n.Critical {
-		msg["android"] = map[string]any{"priority": "HIGH", "notification": map[string]string{"channel_id": "dploygo_critical", "sound": "default"}}
-		aps := map[string]any{"interruption-level": "time-sensitive", "sound": "default"}
+		android["notification"] = map[string]string{"channel_id": "dploygo_critical", "sound": "default"}
+		aps["interruption-level"] = "time-sensitive"
 		if n.AppleCritical {
 			aps["interruption-level"] = "critical"
-			aps["sound"] = map[string]any{"critical": 1, "name": "default"}
+			aps["sound"] = map[string]any{"critical": 1, "name": "default", "volume": 1}
 		}
-		msg["apns"] = map[string]any{"headers": map[string]string{"apns-priority": "10", "apns-push-type": "alert"}, "payload": map[string]any{"aps": aps}}
 	}
+	msg["android"] = android
+	msg["apns"] = map[string]any{"headers": map[string]string{"apns-priority": "10", "apns-push-type": "alert"}, "payload": map[string]any{"aps": aps}}
 	return map[string]any{"message": msg}
 }
 func (f *fcm) send(ctx context.Context, target string, n notification) error {
@@ -105,30 +185,21 @@ func (f *fcm) send(ctx context.Context, target string, n notification) error {
 	req.Header.Set("Content-Type", "application/json")
 	r, err := f.client.Do(req)
 	if err != nil {
-		return errors.New("FCM transport failed")
+		// OAuth credential retrieval can fail before an FCM request exists.
+		// Do not return or log the raw error, response body or token endpoint.
+		var auth *oauth2.RetrieveError
+		if errors.As(err, &auth) && auth.Response != nil {
+			return &fcmFailure{status: auth.Response.StatusCode, code: "oauth_token_failed"}
+		}
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return &fcmFailure{code: "timeout"}
+		}
+		return &fcmFailure{code: "transport_failed"}
 	}
 	defer r.Body.Close()
 	if r.StatusCode >= 200 && r.StatusCode < 300 {
 		return nil
 	}
-	if r.StatusCode == 404 {
-		// A 404 can also mean misconfigured project; never revoke unless the FCM code is explicit.
-		var e struct {
-			Error struct {
-				Details []struct {
-					ErrorCode string `json:"errorCode"`
-				} `json:"details"`
-			} `json:"error"`
-		}
-		_ = json.NewDecoder(http.MaxBytesReader(nil, r.Body, 16384)).Decode(&e)
-		for _, d := range e.Error.Details {
-			if d.ErrorCode == "UNREGISTERED" {
-				return errUnregistered
-			}
-		}
-	}
-	if r.StatusCode == 400 {
-		return errPermanent
-	}
-	return errors.New("FCM delivery failed")
+	// Distinguish invalid tokens from a misconfigured Firebase project.
+	return responseFailure(r.StatusCode, r.Body)
 }
