@@ -34,15 +34,9 @@ class _DokployMobileAppState extends ConsumerState<DokployMobileApp> {
   @override
   void initState() {
     super.initState();
-    if (PushNotifications.instance.supportsCriticalAlerts) {
-      _permissionListener = AppLifecycleListener(onResume: () async {
-        try {
-          await PushNotifications.instance.syncCriticalAlerts();
-        } catch (_) {
-          // Retry changes to iOS notification settings on the next resume.
-        }
-      });
-    }
+    _permissionListener = AppLifecycleListener(
+      onResume: () => unawaited(PushNotifications.instance.restore()),
+    );
     _coordinator = NotificationCoordinator(
       store: ref.read(notificationStoreProvider),
       notifications: LocalNotificationService.instance,

@@ -1,37 +1,45 @@
 import 'dart:convert';
 
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../domain/notifications.dart';
 
 class NotificationStore {
   const NotificationStore();
+  static const _secure = FlutterSecureStorage();
 
   static const _historyKey = 'notification.history.v1';
   static const _maxHistory = 100;
 
   Future<NotificationPreferences> preferences(String instanceId) async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString('notification.preferences.$instanceId');
+    if (instanceId == 'demo') return const NotificationPreferences();
+    final key = 'notification.preferences.$instanceId';
+    final stored = await _secure.read(key: key);
+    final raw =
+        stored ?? (await SharedPreferences.getInstance()).getString(key);
     if (raw == null) return const NotificationPreferences();
-    try {
-      return NotificationPreferences.fromJson(
-        Map<String, Object?>.from(jsonDecode(raw) as Map),
-      );
-    } catch (_) {
-      return const NotificationPreferences();
-    }
+    final value = NotificationPreferences.fromJson(
+      Map<String, Object?>.from(jsonDecode(raw) as Map),
+    );
+    if (stored == null) await savePreferences(instanceId, value);
+    return value;
   }
 
   Future<void> savePreferences(
     String instanceId,
     NotificationPreferences value,
   ) async {
+    final key = 'notification.preferences.$instanceId';
+    await _secure.write(key: key, value: jsonEncode(value.toJson()));
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      'notification.preferences.$instanceId',
-      jsonEncode(value.toJson()),
-    );
+    if (prefs.containsKey(key)) await prefs.remove(key);
+  }
+
+  Future<void> clearPreferences(String instanceId) async {
+    final key = 'notification.preferences.$instanceId';
+    await (await SharedPreferences.getInstance()).remove(key);
+    await _secure.delete(key: key);
   }
 
   Future<Map<String, String>> deploymentSnapshot(String instanceId) async {

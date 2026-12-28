@@ -1,3 +1,4 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:dokploy_mobile/core/local_notifications.dart';
 import 'package:dokploy_mobile/data/notification_store.dart';
 import 'package:dokploy_mobile/data/repository.dart';
@@ -31,6 +32,20 @@ class _Alerts extends Fake implements LocalNotificationService {
 }
 
 void main() {
+  testWidgets('migrates alert preferences once and respects reset', (_) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    const key = 'notification.preferences.prod';
+    SharedPreferences.setMockInitialValues(
+        {key: '{"enabled":true,"pollSeconds":300}'});
+    const store = NotificationStore();
+    expect((await store.preferences('prod')).enabled, isTrue);
+    expect((await SharedPreferences.getInstance()).containsKey(key), isFalse);
+    expect((await store.preferences('prod')).pollSeconds, 300);
+    expect((await store.preferences('other')).enabled, isFalse);
+    await store.clearPreferences('prod');
+    expect((await store.preferences('prod')).enabled, isFalse);
+  });
+
   testWidgets('push suppresses local alerts without replay on disconnect',
       (tester) async {
     SharedPreferences.setMockInitialValues({});

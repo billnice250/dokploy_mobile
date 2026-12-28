@@ -409,3 +409,21 @@ func TestAppleCriticalAuthorization(t *testing.T) {
 	request(t, h, "PATCH", path, m, `{"pushToken":"`+target+`"}`, 204)
 	send("Revoked", false)
 }
+
+func TestTokenRecovery(t *testing.T) {
+	g, f, h := fixture(t)
+	d, m, s, _ := registerFixture(t, h)
+	path := "/v1/devices/" + d + "/subscriptions/" + s + "/test"
+	request(t, h, "POST", path, m, "", 202)
+	f.err = errUnregistered
+	g.deliverOne(context.Background())
+	request(t, h, "POST", path, m, "", 503)
+	request(t, h, "PATCH", "/v1/devices/"+d, m, `{"pushToken":"`+target+`"}`, 422)
+	request(t, h, "PATCH", "/v1/devices/"+d, m, `{"pushToken":"replacement-token-123456789012345"}`, 204)
+	request(t, h, "POST", path, m, "", 202)
+	f.err = nil
+	g.deliverOne(context.Background())
+	if f.count != 2 || f.target != "replacement-token-123456789012345" || f.n.SubscriptionID != s {
+		t.Fatal("pairing lost")
+	}
+}

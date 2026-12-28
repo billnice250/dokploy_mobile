@@ -242,6 +242,15 @@ class DokployApi {
     }
   }
 
+  Future<String> activeOrganizationName() async {
+    final result = await get('organization.active');
+    final name = result is Map ? result['name'] : null;
+    if (name is! String || name.trim().isEmpty) {
+      throw const FormatException('Could not verify the active organization.');
+    }
+    return name.trim();
+  }
+
   Future<dynamic> projects() => get('project.all');
   Future<dynamic> overviewServices() => get('overview.services');
 

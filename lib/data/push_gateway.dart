@@ -50,6 +50,10 @@ class PushSetupException implements Exception {
   String toString() => message;
 }
 
+class StalePushToken extends PushSetupException {
+  const StalePushToken() : super('Device token expired. Refreshing push registration.', statusCode: 422);
+}
+
 class GatewayDevice {
   const GatewayDevice(this.id, this.managementToken);
   final String id;
@@ -148,6 +152,10 @@ class PushGateway {
       return Map<String, dynamic>.from(result.data as Map);
     } on DioException catch (error) {
       final code = error.response?.statusCode;
+      final data = error.response?.data;
+      if (code == 422 && data is Map && data['error'] == 'stale_push_token') {
+        throw const StalePushToken();
+      }
       throw PushSetupException(code == 409
           ? 'This device is already registered. Ask the gateway administrator to revoke the old registration.'
           : code == 401 || code == 403

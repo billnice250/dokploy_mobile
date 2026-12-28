@@ -25,6 +25,12 @@ final _packageInfoProvider = FutureProvider<PackageInfo>(
   (ref) => PackageInfo.fromPlatform(),
 );
 
+final _organizationProvider = FutureProvider.autoDispose<String?>((ref) async {
+  final repository = ref.watch(repositoryProvider);
+  if (repository is! RealDokployRepository) return null;
+  return repository.api.activeOrganizationName();
+});
+
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
@@ -60,6 +66,10 @@ class SettingsScreen extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 12),
+          if (!current.demo &&
+              current.authMode != InstanceAuthMode.clientCertificate)
+            _organizationPicker(
+                context, ref, current, instances.valueOrNull ?? const []),
           if (current.demo) _instanceTile(context, current, selected: true),
           ...instances.when(
             loading: () => const [LinearProgressIndicator()],
@@ -366,6 +376,38 @@ class SettingsScreen extends ConsumerWidget {
     );
   }
 
+  Widget _organizationPicker(BuildContext context, WidgetRef ref,
+      DokployInstance current, List<DokployInstance> instances) {
+    final name = ref.watch(_organizationProvider).valueOrNull;
+    final others = instances.where((item) =>
+        item.id != current.id &&
+        item.baseUrl == current.baseUrl &&
+        item.authMode != InstanceAuthMode.clientCertificate);
+    return ListTile(
+      leading: const Icon(Icons.business_outlined),
+      title: Text('Organization · ${name ?? current.name}'),
+      subtitle: const Text(
+          'Switch saved profiles or add another organization with its API key.'),
+      trailing: PopupMenuButton<DokployInstance>(
+        tooltip: 'Switch organization',
+        icon: const Icon(Icons.swap_horiz),
+        onSelected: (profile) {
+          if (profile.id == current.id) {
+            _configureInstance(context, ref,
+                organizationServer: current.baseUrl);
+          } else {
+            _switchInstance(context, ref, profile);
+          }
+        },
+        itemBuilder: (_) => [
+          for (final profile in others)
+            PopupMenuItem(value: profile, child: Text(profile.name)),
+          PopupMenuItem(value: current, child: const Text('Add organization')),
+        ],
+      ),
+    );
+  }
+
   Future<void> _switchInstance(
     BuildContext context,
     WidgetRef ref,
@@ -436,12 +478,14 @@ class SettingsScreen extends ConsumerWidget {
         }
         await gateway.revoke(device, pairing);
         await pushStore.forgetSubscription(gateway, instance.id);
-      })().timeout(const Duration(seconds: 5));
+      })()
+          .timeout(const Duration(seconds: 5));
     } catch (_) {
       // Removing a local profile must work while the relay is unreachable.
       pushRevoked = false;
     }
     if (!context.mounted) return;
+    await ref.read(notificationStoreProvider).clearPreferences(instance.id);
     await ref.read(instanceStoreProvider).remove(instance.id);
     if (!context.mounted) return;
     if (ref.read(currentInstanceProvider).id == instance.id) _useDemo(ref);
@@ -452,7 +496,8 @@ class SettingsScreen extends ConsumerWidget {
         message: pushRevoked
             ? '${instance.name} was removed. Remove any associated webhook in Dokploy.'
             : '${instance.name} was removed. Push revocation unconfirmed; remove its Dokploy webhook or revoke the gateway subscription manually.',
-        tone: pushRevoked ? DployGoNoticeTone.success : DployGoNoticeTone.warning,
+        tone:
+            pushRevoked ? DployGoNoticeTone.success : DployGoNoticeTone.warning,
       );
     }
   }
@@ -467,6 +512,7 @@ class SettingsScreen extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref, {
     DokployInstance? existing,
+    String? organizationServer,
   }) async {
     if (existing != null) {
       final authorized = await confirmSensitiveOperation(
@@ -481,9 +527,12 @@ class SettingsScreen extends ConsumerWidget {
         ? const InstanceSecrets()
         : await store.secrets(existing.id);
     if (!context.mounted) return;
-    final url = TextEditingController(text: existing?.baseUrl ?? '');
+    final url = TextEditingController(
+        text: organizationServer ?? existing?.baseUrl ?? '');
     final key = TextEditingController(text: savedSecrets.apiKey);
-    final name = TextEditingController(text: existing?.name ?? 'My Dokploy');
+    final name = TextEditingController(
+        text:
+            existing?.name ?? (organizationServer == null ? 'My Dokploy' : ''));
     final certificatePassword = TextEditingController(
       text: savedSecrets.clientPkcs12Password,
     );
@@ -539,9 +588,11 @@ class SettingsScreen extends ConsumerWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          existing == null
-                              ? 'Add Dokploy instance'
-                              : 'Edit ${existing.name}',
+                          organizationServer != null
+                              ? 'Add organization'
+                              : existing == null
+                                  ? 'Add Dokploy instance'
+                                  : 'Edit ${existing.name}',
                           style: const TextStyle(
                             fontSize: 22,
                             fontWeight: FontWeight.w700,
@@ -559,11 +610,15 @@ class SettingsScreen extends ConsumerWidget {
                   const SizedBox(height: 16),
                   TextField(
                     controller: name,
-                    decoration: const InputDecoration(labelText: 'Name'),
+                    decoration: InputDecoration(
+                        labelText: organizationServer == null
+                            ? 'Name'
+                            : 'Profile label (optional)'),
                   ),
                   const SizedBox(height: 10),
                   TextField(
                     controller: url,
+                    readOnly: organizationServer != null,
                     keyboardType: TextInputType.url,
                     autocorrect: false,
                     decoration: const InputDecoration(
@@ -578,19 +633,20 @@ class SettingsScreen extends ConsumerWidget {
                     decoration: const InputDecoration(
                       labelText: 'Authentication mode',
                     ),
-                    items: const [
-                      DropdownMenuItem(
+                    items: [
+                      const DropdownMenuItem(
                         value: InstanceAuthMode.apiKey,
                         child: Text('API key'),
                       ),
-                      DropdownMenuItem(
+                      const DropdownMenuItem(
                         value: InstanceAuthMode.apiKeyAndClientCertificate,
                         child: Text('API key + client certificate'),
                       ),
-                      DropdownMenuItem(
-                        value: InstanceAuthMode.clientCertificate,
-                        child: Text('Client certificate only'),
-                      ),
+                      if (organizationServer == null)
+                        const DropdownMenuItem(
+                          value: InstanceAuthMode.clientCertificate,
+                          child: Text('Client certificate only'),
+                        ),
                     ],
                     onChanged: busy
                         ? null
@@ -905,7 +961,7 @@ class SettingsScreen extends ConsumerWidget {
                                 if (!sheetContext.mounted) return;
                                 setLocalState(() {});
                               }
-                              final instance = DokployInstance(
+                              var instance = DokployInstance(
                                 id: existing?.id ??
                                     DateTime.now()
                                         .microsecondsSinceEpoch
@@ -935,6 +991,14 @@ class SettingsScreen extends ConsumerWidget {
                               await ref.read(
                                 instanceConnectionProbeProvider,
                               )(api);
+                              if (organizationServer != null) {
+                                final org = await api.activeOrganizationName();
+                                instance = instance.copyWith(
+                                  name: name.text.trim().isEmpty
+                                      ? org
+                                      : '$org · ${name.text.trim()}',
+                                );
+                              }
                               final wasSelected = existing == null ||
                                   ref.read(currentInstanceProvider).id ==
                                       existing.id;

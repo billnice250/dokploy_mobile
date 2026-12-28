@@ -31,6 +31,27 @@ class _Adapter implements HttpClientAdapter {
 }
 
 void main() {
+  test('only explicit stale token errors trigger token replacement', () async {
+    final fake = _Adapter('{"error":"stale_push_token"}', status: 422);
+    final gateway = PushGateway(base: 'https://gateway.example', adapter: fake);
+    const device = GatewayDevice('id', 'private');
+    await expectLater(gateway.refresh(device, 'old'), throwsA(isA<StalePushToken>()));
+    fake.response = '{"error":"invalid_device"}';
+    await expectLater(gateway.refresh(device, 'old'),
+        throwsA(isA<PushSetupException>().having((e) => e is StalePushToken, 'stale', false)));
+  });
+
+  test('organization comes from the API key without changing defaults', () async {
+    final fake = _Adapter('{"name":"Production"}');
+    final api = DokployApi(baseUrl: 'https://server.example', apiKey: 'key', adapter: fake);
+    expect(await api.activeOrganizationName(), 'Production');
+    expect(fake.request!.method, 'GET');
+    expect(fake.request!.uri.path, '/api/organization.active');
+    expect(fake.request!.headers['x-api-key'], 'key');
+    fake.response = '{}';
+    await expectLater(api.activeOrganizationName(), throwsFormatException);
+  });
+
   test('Apple critical delivery requires gateway confirmation', () async {
     final fake = _Adapter('{"deviceId":"device","managementToken":"private"}');
     final gateway = PushGateway(base: 'https://gateway.example', adapter: fake);

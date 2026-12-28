@@ -17,6 +17,8 @@ import (
 )
 
 var errNotFound = errors.New("not found")
+var errStaleToken = errors.New("stale token")
+var errAwaitingToken = errors.New("awaiting token")
 var errLimit = errors.New("capacity reached")
 var errDuplicate = errors.New("duplicate")
 var errDeviceExists = errors.New("device already registered")
@@ -271,6 +273,10 @@ func (g *gateway) storeError(w http.ResponseWriter, e error) {
 		problem(w, 404, "not_found")
 	case errors.Is(e, errDeviceExists):
 		problem(w, 409, "device_already_registered")
+	case errors.Is(e, errStaleToken):
+		problem(w, 422, "stale_push_token")
+	case errors.Is(e, errAwaitingToken):
+		problem(w, 503, "awaiting_token")
 	case errors.Is(e, errLimit):
 		problem(w, 429, "capacity_limited")
 	default:
@@ -309,6 +315,10 @@ func (g *gateway) refresh(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		d.AppleCritical = d.Platform == "ios" && p.AppleCritical
+		if d.AwaitingToken && d.TargetHash == hash {
+			return errStaleToken
+		}
+		d.AwaitingToken = false
 		d.Target = target
 		d.TargetHash = hash
 		s.Devices[id] = d
@@ -670,6 +680,9 @@ func (g *gateway) queue(w http.ResponseWriter, r *http.Request, n notification, 
 			return errNotFound
 		}
 		sub := s.Subscriptions[id]
+		if s.Devices[sub.DeviceID].AwaitingToken {
+			return errAwaitingToken
+		}
 		now := time.Now().UTC()
 		for k, t := range s.Seen {
 			if now.Sub(t) > 24*time.Hour {
@@ -831,9 +844,16 @@ func (g *gateway) deliverOne(ctx context.Context) {
 		if errors.Is(e, errUnregistered) {
 			// Token may have been refreshed while this job was in flight.
 			if current := s.Devices[d.ID]; current.TargetHash == d.TargetHash {
-				revokeDevice(s, d.ID)
-				s.Failed++
-				action = "device_unregistered"
+				// FCM invalidated a transport token, not the user's pairing.
+				action = "awaiting_token"
+				current.AwaitingToken = true
+				s.Devices[d.ID] = current
+				for id, pending := range s.Jobs {
+					if pending.DeviceID == d.ID {
+						delete(s.Jobs, id)
+						s.Failed++
+					}
+				}
 				return nil
 			}
 		}

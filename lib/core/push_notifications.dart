@@ -139,7 +139,12 @@ class PushNotifications {
   }
 
   /// Startup opt-in check runs after rendering and is isolated from browsing.
-  Future<void> restore() async {
+  Future<void>? _restoring;
+
+  Future<void> restore() => _restoring ??=
+      _restore().whenComplete(() => _restoring = null);
+
+  Future<void> _restore() async {
     if (!configured) return;
     try {
       final gateway = PushGateway();
@@ -166,8 +171,27 @@ class PushNotifications {
       if (initial != null) {
         if (await _record(initial, gateway, show: false)) _taps.add(null);
       }
+      if (Platform.isIOS) {
+        for (var i = 0; i < 10 && await messaging.getAPNSToken() == null; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+        }
+      }
       final token = await messaging.getToken().timeout(const Duration(seconds: 8));
-      if (token != null && token.isNotEmpty) await refreshDevice(gateway, device, token);
+      if ((await store.device(gateway))?.id != device.id) return;
+      if (token == null || token.isEmpty) return;
+      try {
+        await refreshDevice(gateway, device, token);
+      } on StalePushToken {
+        // Only rotate a cached token explicitly rejected by FCM.
+        if (await messaging.getToken() != token ||
+            (await store.device(gateway))?.id != device.id) return;
+        await messaging.deleteToken().timeout(const Duration(seconds: 8));
+        final fresh = await messaging.getToken().timeout(const Duration(seconds: 10));
+        if (fresh != null && fresh.isNotEmpty && fresh != token &&
+            (await store.device(gateway))?.id == device.id) {
+          await refreshDevice(gateway, device, fresh);
+        }
+      }
     } catch (_) {
       // Unconfigured, offline, or revoked gateways cannot prevent launch.
     }

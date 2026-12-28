@@ -19,6 +19,7 @@ import (
 )
 
 type device struct {
+	AwaitingToken  bool
 	AppleCritical  bool
 	ID             string
 	Platform       string
