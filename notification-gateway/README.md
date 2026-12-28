@@ -47,6 +47,16 @@ Build using `go build -trimpath .` (Go 1.25 or newer as specified in go.mod), or
 
 Register the OIDC redirect URI `https://notify-dploygo.billnice.it/oidc/callback` (or your own origin). All four OIDC settings must be valid together, otherwise startup fails; when none are configured, management and metrics are disabled. The admin session is an opaque HttpOnly Secure SameSite cookie (eight-hour expiry, invalidated on restart). OIDC authorization-code flow verifies issuer, audience, signature, expiry, nonce and verified allowlisted email, with state and PKCE. Revocation POSTs require session and CSRF token. Use OIDC accounts protected by MFA.
 
+### Delivery diagnostics
+
+The gateway writes structured JSON logs to stdout; view the container logs in Dokploy or run:
+
+```sh
+docker compose logs -f notification-gateway
+```
+
+Set `LOG_LEVEL=DEBUG` (default `INFO`) to include successful status requests and whether a native event contains an application/server and project name (not their values). An incoming API request records its route template, response status, safe reason, duration and generated request ID. Accepted events record a job ID; use it to correlate queue, sending, retry, drop and FCM acceptance. FCM results report only a safe error code/HTTP status (e.g. `UNREGISTERED`, `SENDER_ID_MISMATCH`, `THIRD_PARTY_AUTH_ERROR`, `oauth_token_failed`). No raw webhook body, application names, IP, tokens, error messages or credentials are logged. FCM acceptance is not proof of device display. Startup logs include counts of registered devices, subscriptions and queued jobs; unexpected zero counts after a deployment may indicate a missing persistent state volume. Keep the existing volume and encryption key when redeploying.
+
 Open /admin for aggregate status, queued/success/failed counts, subscriptions and revoke controls. /metrics exposes aggregate Prometheus text to an authenticated OIDC browser session only; for automated scraping use a separately authenticated metrics adapter, not a public metrics route. /healthz and /readyz verify process availability; they do not prove external FCM connectivity.
 
 ## Public API
@@ -66,7 +76,7 @@ All bodies are application/json, maximum 32 KiB. No access tokens are returned a
 | POST /v1/hooks/dokploy/{subscriptionId} | delivery bearer | Dokploy JSON; normalized generic alert → 202 |
 | POST /v1/push/{subscriptionId} | delivery bearer | `{"title":"Deployment failed","body":"Open DployGo","eventId":"optional stable identifier","type":"build","status":"error","alertType":""}` → 202 |
 
-Configure the Dokploy Webhook notification provider with the generated webhookUrl, and the custom header `Authorization: Bearer <deliveryToken>`. The JSON adapter intentionally discards event logs, URLs and application names from delivered alert content. If a valid event includes timestamp/type/status/application name or an event identifier, these are hashed for retry deduplication (24 hours). Generic push is for private proxies that filter and provide a concise safe message. Never send secrets in title/body: operating systems may display notification content on a lock screen. FCM data contains only the scoped subscription ID, type/status, alertType when present, critical flag, and optionally a hashed event ID. The app maps subscription ID to the local instance; there are no caller-controlled navigation URLs.
+Configure the Dokploy Webhook notification provider with the generated webhookUrl, and the custom header `Authorization: Bearer <deliveryToken>`. The native JSON adapter includes bounded application and project names for deployments, database/volume names for backups, and server names for threshold alerts. It intentionally discards raw messages, error logs, domains and URLs. Names may be visible on a device lock screen; use a private filtering proxy if those names are sensitive. A timestamp and the event identity fields (including project and application type), or an explicit event identifier, are hashed for retry deduplication (24 hours). Generic push is for private proxies that filter and provide a concise safe message. Never send secrets in title/body: operating systems may display notification content on a lock screen. FCM data contains only the scoped subscription ID, type/status, alertType when present, critical flag, and optionally a hashed event ID. The app maps subscription ID to the local instance; there are no caller-controlled navigation URLs.
 
 Example custom proxy request (placeholder tokens only):
 
