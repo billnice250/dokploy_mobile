@@ -1,4 +1,41 @@
-# Android standalone preview
+# Android APK releases
+
+## Play-signed APK (recommended)
+
+The [Android Play-signed APK release workflow](https://github.com/billnice250/dokploy_mobile/actions/workflows/android_play_apk.yml)
+runs after successful main-branch Play uploads. It calls Google's
+[Generated APKs API](https://developers.google.com/android-publisher/download-apks)
+to retrieve the universal APK for the exact uploaded versionCode. No new
+Play upload or rollout is performed by this workflow; a committed draft
+bundle is sufficient. It checks the signature against the Play-generated
+certificate, package `it.billnice.apps.dokploy`, versionName and versionCode,
+and publishes `DployGo.apk` plus `DployGo.apk.sha256` in a GitHub-only
+prerelease tagged `android-preview-play-<versionCode>`.
+The old separate-package preview remains available; it cannot be upgraded
+in place to the Play package.
+
+To backfill an already uploaded build, run **Android Play-signed APK release**
+on main with the exact uploaded versionCode and corresponding source SHA.
+For 1.4.0/build 55, use `55` and
+`17e54450b73bf4858edf374caaaa0075e3e7dfde`.
+This requires the existing GCP WIF variables and service account access to
+Generated APKs. If Play returns multiple app signing certificates, set
+the public fingerprint variable `PLAY_APP_SIGNING_SHA256` to the intended
+Play **app signing** certificate (not the upload certificate).
+
+If automatic protection is reported and the API does not explicitly identify
+the universal file as unprotected, the workflow stops rather than publishing
+a potentially installer-locked file. Use Google's documented
+[external-distribution download option](https://support.google.com/googleplay/android-developer/answer/10183279)
+or prepare an appropriate unprotected test-track build. No Play protection
+settings are changed automatically.
+
+A matching package/signing certificate and non-decreasing versionCode allow
+Android to retain app data when updating. Physical-device behavior and push
+configuration are not established by APK verification. GitHub installations
+do not count toward Play closed-testing requirements.
+
+## Separate-package standalone preview (legacy)
 
 The [Android standalone APK workflow](https://github.com/billnice250/dokploy_mobile/actions/workflows/android_apk.yml)
 builds a release-mode APK (not a Play App Bundle). It does not use Google Play

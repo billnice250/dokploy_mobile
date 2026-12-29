@@ -1,0 +1,134 @@
+name: Android Play-signed APK release
+
+on:
+  workflow_call:
+    inputs:
+      version_code:
+        required: true
+        type: string
+      source_sha:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: Already uploaded Google Play versionCode
+        required: true
+        type: string
+      source_sha:
+        description: Exact source commit from the successful Play upload
+        required: true
+        type: string
+
+# Never change Play tracks or sign with the upload/preview key. Only the
+# download job has cloud access; only the publish job has GitHub write access.
+permissions:
+  contents: read
+
+concurrency:
+  group: play-signed-apk-${{ inputs.version_code }}
+  cancel-in-progress: false
+
+jobs:
+  download:
+    if: github.repository == 'billnice250/dokploy_mobile' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      version_name: ${{ steps.version.outputs.name }}
+      version_code: ${{ steps.version.outputs.code }}
+      source_sha: ${{ steps.version.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate source and version
+        id: version
+        env:
+          CODE: ${{ inputs.version_code }}
+          SOURCE: ${{ inputs.source_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$CODE" =~ ^[1-9][0-9]{0,9}$ ]]
+          (( 10#$CODE <= 2100000000 ))
+          [[ "$SOURCE" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$SOURCE" "$GITHUB_SHA"
+          name="$(git show "$SOURCE:pubspec.yaml" | sed -n 's/^version: *\([^+ ]*\).*$/\1/p')"
+          [[ "$name" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]
+          {
+            echo "name=$name"
+            echo "code=$CODE"
+            echo "sha=$SOURCE"
+          } >> "$GITHUB_OUTPUT"
+      - name: Test APK verification and selection
+        run: python3 -m unittest discover -s scripts -p 'test_download_play_apk.py'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Authenticate read-only APK download
+        id: auth
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          create_credentials_file: false
+      - name: Download and verify Play-signed universal APK
+        env:
+          PLAY_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          PLAY_APP_SIGNING_SHA256: ${{ vars.PLAY_APP_SIGNING_SHA256 }}
+          CODE: ${{ steps.version.outputs.code }}
+          NAME: ${{ steps.version.outputs.name }}
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          tools="$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          python3 scripts/download_play_apk.py --version-code "$CODE" --version-name "$NAME" \
+            --build-tools "$tools" --output dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: play-signed-apk-${{ steps.version.outputs.code }}
+          path: |
+            dist/DployGo.apk
+            dist/DployGo.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    needs: download
+    if: github.repository == 'billnice250/dokploy_mobile' && github.ref == 'refs/heads/main' && needs.download.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: play-signed-apk-${{ needs.download.outputs.version_code }}
+          path: dist
+      - name: Publish GitHub-only preview release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.download.outputs.version_name }}
+          CODE: ${{ needs.download.outputs.version_code }}
+          SOURCE_SHA: ${{ needs.download.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum -c DployGo.apk.sha256
+          # The prefix is excluded from the existing Play production-release trigger.
+          tag="android-preview-play-${CODE}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag already exists; refusing to overwrite it."
+            exit 0
+          fi
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" \
+            --prerelease --latest=false --title "DployGo $VERSION Android APK (build $CODE)" \
+            --notes "Universal APK generated and signed by Google Play for it.billnice.apps.dokploy. No change to Play rollout status. Signature, version and checksum verified; physical-device testing not performed. Sideloads do not count toward Play closed-testing requirements. Existing .preview installs are a separate app." \
+            DployGo.apk DployGo.apk.sha256

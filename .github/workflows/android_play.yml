@@ -32,6 +32,8 @@ jobs:
     # Standalone GitHub preview releases are never Play production releases.
     if: github.event_name != 'release' || !startsWith(github.event.release.tag_name, 'android-preview-')
     runs-on: ubuntu-latest
+    outputs:
+      version_code: ${{ steps.release-settings.outputs.version_code }}
 
     permissions:
       contents: read
@@ -121,6 +123,7 @@ jobs:
           bundler-cache: true
 
       - name: Resolve release settings
+        id: release-settings
         env:
           REQUESTED_BUILD_NUMBER: ${{ inputs.build_number || '' }}
           REQUESTED_TRACK: ${{ inputs.track || '' }}
@@ -151,6 +154,7 @@ jobs:
               ;;
           esac
 
+          echo "version_code=$build_number" >> "$GITHUB_OUTPUT"
           echo "BUILD_NUMBER=$build_number" >> "$GITHUB_ENV"
           echo "PLAY_TRACK=$play_track" >> "$GITHUB_ENV"
 
@@ -199,3 +203,16 @@ jobs:
         env:
           ANDROID_AAB_PATH: build/app/outputs/bundle/release/app-release.aab
         run: bundle exec fastlane android deploy track:"$PLAY_TRACK"
+
+  release-apk:
+    # Only successfully uploaded main-branch bundles. GitHub prereleases do
+    # not re-enter the Play production publishing path.
+    needs: deploy
+    if: github.repository == 'billnice250/dokploy_mobile' && github.ref == 'refs/heads/main' && github.event_name != 'release' && needs.deploy.result == 'success'
+    uses: ./.github/workflows/android_play_apk.yml
+    permissions:
+      contents: write
+      id-token: write
+    with:
+      version_code: ${{ needs.deploy.outputs.version_code }}
+      source_sha: ${{ github.sha }}
